@@ -65,7 +65,17 @@ AMF = VideoEncoder(
     is_gpu=True,
 )
 
-GPU_CANDIDATES: tuple[VideoEncoder, ...] = (NVENC, QSV, AMF)
+VIDEOTOOLBOX = VideoEncoder(
+    name="h264_videotoolbox",
+    label="Apple GPU (VideoToolbox)",
+    # -q:v = constant quality (Apple Silicon). allow_sw 0: fail the probe instead of
+    # silently using Apple's slow software encoder.
+    base_args=("-q:v", "65", "-allow_sw", "0", "-profile:v", "high"),
+    max_dimension=4096,
+    is_gpu=True,
+)
+
+GPU_CANDIDATES: tuple[VideoEncoder, ...] = (VIDEOTOOLBOX, NVENC, QSV, AMF)
 BY_NAME = {e.name: e for e in (LIBX264, *GPU_CANDIDATES)}
 
 

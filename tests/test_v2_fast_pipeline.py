@@ -127,7 +127,7 @@ def test_detect_encoder_forced_libx264_and_missing_ffmpeg():
 
 def test_detect_encoder_auto_returns_a_working_encoder(ffmpeg_bin: str):
     status = detect_encoder(ffmpeg_bin, "auto")
-    assert status.encoder.name in {"libx264", "h264_nvenc", "h264_qsv", "h264_amf"}
+    assert status.encoder.name in {"libx264", "h264_nvenc", "h264_qsv", "h264_amf", "h264_videotoolbox"}
 
 
 def test_nvidia_driver_hint():

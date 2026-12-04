@@ -42,9 +42,11 @@ Measured on this project's dev laptop (i5-12450HX, RTX 4050):
 | Job | Result |
 |---|---|
 | YouTube "Berlin in 8K" (1 min), MP4 1080p | **9.4 s total**, 34 MB, video copied (before v2: 8K re-encode, 691 MB, minutes) |
-| 1-hour 1080p video (YouTube-style: H.264 + 44.1 kHz AAC), MP4 | see *Long videos* below |
+| 1-hour 1080p video, 2.8 GB (YouTube-style: H.264 + 44.1 kHz AAC), MP4 upload | **1 min 54 s** to convert, video copied, 8/8 checks |
 
-## Quick start (Windows)
+## Quick start
+
+### Windows
 
 You need **Python 3.13** and **FFmpeg**. Node.js is recommended for YouTube.
 
@@ -63,7 +65,32 @@ python run.py
 
 Open **http://localhost:8000**.
 
-macOS: `brew install ffmpeg node`. Debian/Ubuntu: `sudo apt install ffmpeg nodejs`.
+### macOS
+
+Install [Homebrew](https://brew.sh) first if you don't have it, then:
+
+```bash
+brew install python@3.13 ffmpeg node
+
+git clone <your-repo-url> downloader
+cd downloader
+python3.13 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+python run.py
+```
+
+Open **http://localhost:8000**. On Apple Silicon (M1–M4), re-encoding uses the built-in
+**VideoToolbox** hardware encoder automatically.
+
+### Linux (Debian/Ubuntu)
+
+```bash
+sudo apt install python3 python3-venv ffmpeg nodejs
+```
+
+Then follow the same steps as macOS.
 
 ## Using it
 
@@ -97,14 +124,14 @@ macOS: `brew install ffmpeg node`. Debian/Ubuntu: `sudo apt install ffmpeg nodej
 
 ## Faster re-encoding with your GPU
 
-At startup the app tries a tiny real encode with NVENC, Quick Sync and AMF, then uses the
+At startup the app tries a tiny real encode with VideoToolbox (Mac), NVENC, Quick Sync and AMF, then uses the
 first one that works. If none works it uses the CPU, and the page shows a banner
 explaining why. A common reason:
 
 > *Your NVIDIA driver is too old for this FFmpeg.* Update to driver **610 or newer**
 > (GeForce Experience / NVIDIA App, or nvidia.com/drivers) and restart the app.
 
-To force an encoder, set `VIDEO_ENCODER=libx264` (or `h264_nvenc`, `h264_qsv`, `h264_amf`).
+To force an encoder, set `VIDEO_ENCODER=libx264` (or `h264_videotoolbox`, `h264_nvenc`, `h264_qsv`, `h264_amf`).
 
 ## YouTube cookies
 
@@ -145,7 +172,7 @@ Set these as environment variables (all optional):
 | `MAX_UPLOAD_MB` | `4096` | Upload size limit |
 | `JOB_TTL_MIN` | `60` | Minutes before finished files are deleted |
 | `MAX_WORKERS` | `2` | Jobs processed at the same time |
-| `VIDEO_ENCODER` | `auto` | `auto`, `libx264`, `h264_nvenc`, `h264_qsv`, `h264_amf` |
+| `VIDEO_ENCODER` | `auto` | `auto`, `libx264`, `h264_videotoolbox`, `h264_nvenc`, `h264_qsv`, `h264_amf` |
 | `YTDLP_COOKIES_FILE` | `secrets/youtube_cookies.txt` if present | Netscape cookies file for YouTube |
 | `YTDLP_COOKIES_BROWSER` | – | e.g. `firefox` or `chrome:Profile 1` |
 | `FFMPEG_PATH` / `FFPROBE_PATH` | auto | Custom FFmpeg / FFprobe binaries |
