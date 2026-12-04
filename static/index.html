@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Media Converter — Editor-Ready Media Downloader</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <main class="container">
+    <header class="page-header">
+      <h1>Media Converter</h1>
+      <p class="subtitle">Editor-ready files for Premiere Pro and DaVinci Resolve.</p>
+    </header>
+
+    <div id="health-banner" class="banner banner-error hidden" role="alert">
+      <div class="banner-title">Required tool missing</div>
+      <p id="health-message" class="banner-text"></p>
+      <pre id="health-command" class="mono-code hidden"></pre>
+    </div>
+
+    <section id="input-card" class="card" aria-label="Media conversion form">
+      <div class="tabs" role="tablist" aria-label="Input source">
+        <button
+          id="tab-link"
+          type="button"
+          class="tab active"
+          role="tab"
+          aria-selected="true"
+          aria-controls="panel-link"
+          data-tab="link"
+        >
+          Link
+        </button>
+        <button
+          id="tab-upload"
+          type="button"
+          class="tab"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-upload"
+          data-tab="upload"
+        >
+          Upload
+        </button>
+      </div>
+
+      <form id="convert-form" novalidate>
+        <div id="panel-link" class="tab-panel" role="tabpanel" aria-labelledby="tab-link">
+          <label for="url-input" class="sr-only">Media URL</label>
+          <input
+            id="url-input"
+            name="url"
+            type="url"
+            class="text-input"
+            placeholder="https://youtube.com/watch?v=..."
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <p id="url-hint" class="field-hint hidden"></p>
+        </div>
+
+        <div id="panel-upload" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-upload">
+          <input
+            id="file-input"
+            name="file"
+            type="file"
+            class="sr-only"
+            accept="video/*,audio/*,.mkv,.webm,.mov,.mxf,.flv"
+          />
+          <div
+            id="drop-zone"
+            class="drop-zone"
+            tabindex="0"
+            role="button"
+            aria-label="Drop a video or audio file, or browse"
+          >
+            <span id="drop-empty" class="drop-empty">
+              Drop a video or audio file, or <span class="drop-browse">browse</span>
+            </span>
+            <div id="drop-selected" class="drop-selected hidden">
+              <div class="drop-file-meta">
+                <span id="file-name" class="file-name"></span>
+                <span id="file-size" class="file-size"></span>
+              </div>
+              <button id="clear-file-btn" type="button" class="btn-ghost-sm">Remove</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="format-section">
+          <div id="format-group-label" class="section-label">Format</div>
+          <div
+            id="format-group"
+            class="format-grid"
+            role="radiogroup"
+            aria-labelledby="format-group-label"
+          >
+            <button
+              type="button"
+              class="format-card selected"
+              role="radio"
+              aria-checked="true"
+              data-format="mp4"
+              tabindex="0"
+            >
+              <span class="format-top">
+                <span class="format-name">MP4</span>
+                <span class="radio-dot" aria-hidden="true"></span>
+              </span>
+              <span class="format-meta">H.264</span>
+              <span class="format-hint">any NLE</span>
+            </button>
+
+            <button
+              type="button"
+              class="format-card"
+              role="radio"
+              aria-checked="false"
+              data-format="mov"
+              tabindex="-1"
+            >
+              <span class="format-top">
+                <span class="format-name">MOV</span>
+                <span class="radio-dot" aria-hidden="true"></span>
+              </span>
+              <span class="format-meta">ProRes</span>
+              <span class="format-hint">editing</span>
+            </button>
+
+            <button
+              type="button"
+              class="format-card"
+              role="radio"
+              aria-checked="false"
+              data-format="mp3"
+              tabindex="-1"
+            >
+              <span class="format-top">
+                <span class="format-name">MP3</span>
+                <span class="radio-dot" aria-hidden="true"></span>
+              </span>
+              <span class="format-meta">320 kbps</span>
+              <span class="format-hint">audio</span>
+            </button>
+
+            <button
+              type="button"
+              class="format-card"
+              role="radio"
+              aria-checked="false"
+              data-format="wav"
+              tabindex="-1"
+            >
+              <span class="format-top">
+                <span class="format-name">WAV</span>
+                <span class="radio-dot" aria-hidden="true"></span>
+              </span>
+              <span class="format-meta">24-bit</span>
+              <span class="format-hint">48 kHz</span>
+            </button>
+          </div>
+        </div>
+
+        <button id="convert-btn" type="submit" class="btn-primary btn-full" disabled>
+          Convert
+        </button>
+      </form>
+    </section>
+
+    <section id="status-region" class="status-region" aria-live="polite">
+      <div id="running-card" class="card hidden">
+        <ol class="stepper" aria-label="Conversion progress stages">
+          <li class="step" data-stage="downloading">Downloading</li>
+          <li class="step" data-stage="inspecting">Inspecting</li>
+          <li class="step" data-stage="converting">Converting</li>
+          <li class="step" data-stage="validating">Validating</li>
+        </ol>
+
+        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="progress-fill" class="progress-fill"></div>
+        </div>
+
+        <div class="progress-meta">
+          <span id="progress-pct" class="mono-text">0%</span>
+          <span id="job-title" class="job-title"></span>
+        </div>
+      </div>
+
+      <div id="done-card" class="card hidden">
+        <div id="done-summary" class="done-summary"></div>
+
+        <div class="report-block">
+          <div class="report-row">
+            <span class="report-label">Fixes applied</span>
+            <ul id="fixes-list" class="mono-list"></ul>
+          </div>
+          <div class="report-row">
+            <span class="report-label">Checks</span>
+            <div class="checks-summary-wrap">
+              <div id="checks-summary" class="mono-checks-header"></div>
+              <details class="checks-details">
+                <summary class="checks-toggle">View all checks</summary>
+                <ul id="checks-list" class="mono-list checks-list"></ul>
+              </details>
+            </div>
+          </div>
+        </div>
+
+        <div class="done-actions">
+          <a id="download-link" class="btn-primary" href="#" download>Download</a>
+          <button id="convert-another-btn" type="button" class="btn-secondary">Convert another</button>
+        </div>
+      </div>
+
+      <div id="error-card" class="card card-error hidden" role="alert">
+        <div class="error-title">Conversion failed</div>
+        <p id="error-message" class="error-message"></p>
+        <div class="error-actions">
+          <button id="try-again-btn" type="button" class="btn-secondary">Try again</button>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      Only download media you own or have permission to use.
+    </footer>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
