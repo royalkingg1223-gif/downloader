@@ -177,7 +177,7 @@
     let hint = QUALITY_HINTS[selectedQuality] || "";
     qualityHint.classList.remove("warn");
     if (selectedFormat === "mov") {
-      hint = "ProRes is always re-encoded and large: about 60 GB per hour at 1080p. " + hint;
+      hint = "ProRes is always re-encoded and files are large: about 60 GB per hour at 1080p, about 4× that at 4K.";
       qualityHint.classList.add("warn");
     }
     qualityHint.textContent = hint;

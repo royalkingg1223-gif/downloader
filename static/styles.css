@@ -650,8 +650,8 @@ body {
 }
 
 @media (max-width: 520px) {
-  .segmented {
-    grid-template-columns: repeat(3, 1fr);
+  .segment {
+    font-size: 12px;
   }
 
   .container {

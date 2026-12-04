@@ -1,65 +1,213 @@
 # Editor-Ready Media Downloader
 
-A local web application for downloading links (via `yt-dlp`) or converting uploaded media files into **Premiere Pro** and **DaVinci Resolve**-ready formats (**MP4**, **MOV ProRes**, **MP3**, **WAV**) with constant frame rate enforcement, 48 kHz audio alignment, and automated output validation.
+Paste a link or drop a file, pick **MP4, MOV, MP3 or WAV**, and get a file that imports
+straight into **Premiere Pro** and **DaVinci Resolve**: no audio drift, no missing audio,
+no "unsupported codec", no laggy 8K timelines.
 
-## Prerequisites
+It runs locally in your browser. It's built on existing tools, **yt-dlp** (downloading),
+**FFmpeg** (converting) and **FFprobe** (inspecting), with a small FastAPI server and a
+one-page UI.
 
-- **Python 3.13**
-- **FFmpeg & FFprobe**
-  - Windows:
-    ```powershell
-    winget install Gyan.FFmpeg
-    ```
-  - macOS: `brew install ffmpeg`
-  - Linux (Debian/Ubuntu): `sudo apt install ffmpeg`
-- **Node.js** (or Deno) — required by `yt-dlp` EJS challenge solving on YouTube links
+---
 
-## Setup
+## Why this exists
+
+Files from typical downloader sites often break in editing software:
+
+| Problem in the editor | Real cause | What this app does |
+|---|---|---|
+| Audio slowly drifts out of sync | Variable frame rate (phone and screen recordings) | Converts to a **constant frame rate** |
+| "File format not supported" / no audio | VP9 / AV1 video, Opus audio | Converts to **H.264 + AAC** or **ProRes + PCM** |
+| Audio pops or wrong pitch on export | 44.1 kHz audio in a 48 kHz timeline | Resamples to **48 kHz** |
+| Timeline stutters and lags | 8K/4K long-GOP video | **Caps quality (1080p by default)**, 1-second keyframes when re-encoding |
+| Washed-out colours | HDR (iPhone HLG, HDR10) | **Tone-maps to Rec.709** |
+| Sideways video | Rotation metadata | Applies the rotation |
+
+Every output is checked with FFprobe (8 checks) before you can download it.
+
+## How it's fast
+
+Most tools re-encode everything. This app re-encodes only what it has to:
+
+1. **Download the right stream.** For links it takes the best version at or below your chosen
+   quality and prefers H.264 + AAC, the streams editors already accept. For MP3/WAV it
+   downloads the **audio only**.
+2. **Decide video and audio separately.** If the video is already editor-safe it is **copied
+   bit-for-bit** (no quality loss, takes seconds), and only the audio is fixed.
+3. **Re-encode only when needed.** It uses your GPU (NVIDIA NVENC, Intel Quick Sync, AMD AMF)
+   when one works, or the CPU (x264) otherwise.
+
+Measured on this project's dev laptop (i5-12450HX, RTX 4050):
+
+| Job | Result |
+|---|---|
+| YouTube "Berlin in 8K" (1 min), MP4 1080p | **9.4 s total**, 34 MB, video copied (before v2: 8K re-encode, 691 MB, minutes) |
+| 1-hour 1080p video (YouTube-style: H.264 + 44.1 kHz AAC), MP4 | see *Long videos* below |
+
+## Quick start (Windows)
+
+You need **Python 3.13** and **FFmpeg**. Node.js is recommended for YouTube.
 
 ```powershell
+winget install Gyan.FFmpeg          # FFmpeg + FFprobe (restart the terminal afterwards)
+winget install OpenJS.NodeJS.LTS    # lets yt-dlp solve YouTube's JavaScript checks
+
+git clone <your-repo-url> downloader
+cd downloader
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-```
 
-## Run
-
-```powershell
 python run.py
 ```
 
-Open `http://127.0.0.1:8000`.
+Open **http://localhost:8000**.
 
-### Environment Variables
+macOS: `brew install ffmpeg node`. Debian/Ubuntu: `sudo apt install ffmpeg nodejs`.
 
-| Variable | Default | Description |
+## Using it
+
+1. **Link** tab: paste a YouTube (or other site) link. **Upload** tab: drop a file.
+2. Pick a **format**:
+
+   | Format | What you get | Use it when |
+   |---|---|---|
+   | **MP4** | H.264 + AAC 48 kHz, constant frame rate | Default. Works everywhere. |
+   | **MOV** | ProRes 422 + 24-bit PCM | Heavy editing or colour work. Large: ~60 GB/hour at 1080p. |
+   | **MP3** | 320 kbps, 48 kHz | Music or voice-over |
+   | **WAV** | 24-bit PCM, 48 kHz | Audio editing, best quality |
+
+3. Pick a **quality** (video formats only). **1080p** is the default for links: it is usually
+   copied without re-encoding and edits smoothly on any machine. 1440p and 4K are re-encoded
+   (YouTube only serves VP9/AV1 at those sizes), so they take longer. Uploads default to
+   **Original**.
+4. Click **Convert**. You'll see the stage, speed and time left, and you can **Cancel** at any time.
+5. **Download.** The report lists what was fixed, whether the video was copied or re-encoded,
+   how long it took, and the 8 checks.
+
+## Long videos (1 hour+)
+
+- With the default 1080p MP4, a YouTube download is usually **copied**: conversion takes
+  well under a minute, and the download speed is what limits the total time.
+- Re-encoding (1440p/4K, VP9/AV1 uploads, phone videos) runs at roughly real time or better
+  on the CPU, and much faster on a working GPU encoder.
+- The app checks **free disk space** before converting and deletes the source file once the
+  output passes its checks. Finished files are deleted after `JOB_TTL_MIN` (60 min by default).
+- Uploads up to `MAX_UPLOAD_MB` (4 GB by default) are streamed to disk, never held in memory.
+
+## Faster re-encoding with your GPU
+
+At startup the app tries a tiny real encode with NVENC, Quick Sync and AMF, then uses the
+first one that works. If none works it uses the CPU, and the page shows a banner
+explaining why. A common reason:
+
+> *Your NVIDIA driver is too old for this FFmpeg.* Update to driver **610 or newer**
+> (GeForce Experience / NVIDIA App, or nvidia.com/drivers) and restart the app.
+
+To force an encoder, set `VIDEO_ENCODER=libx264` (or `h264_nvenc`, `h264_qsv`, `h264_amf`).
+
+## YouTube cookies
+
+YouTube sometimes blocks a network after many downloads (HTTP 429 *Too Many Requests*, or
+*"Sign in to confirm you're not a bot"*). Every downloader hits this; it is a YouTube limit,
+not a bug. Waiting a few hours usually clears it. To avoid it, give yt-dlp a signed-in
+session:
+
+1. Use a **secondary Google account**, not your personal or work one.
+2. Open a **private/incognito window**, sign in to YouTube, and export the cookies for
+   `youtube.com` with a *"Get cookies.txt LOCALLY"*-style browser extension.
+3. **Close the private window** right away, so YouTube doesn't rotate the cookies.
+4. Save the file as `secrets/youtube_cookies.txt` in this folder. It is picked up
+   automatically; `secrets/` is git-ignored.
+
+Alternatives: `YTDLP_COOKIES_FILE=<path>` or `YTDLP_COOKIES_BROWSER=firefox`. On Windows,
+Chrome, Edge and Brave lock and encrypt their cookies, so reading them directly often fails;
+use the file.
+
+For safety, cookies are **only sent to YouTube addresses**, never to other sites you paste.
+See the [yt-dlp cookie guide](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies).
+
+**Keep yt-dlp updated.** YouTube changes often, and an old yt-dlp is the most common cause of failures:
+
+```powershell
+pip install -U "yt-dlp[default]"
+```
+
+## Configuration
+
+Set these as environment variables (all optional):
+
+| Variable | Default | What it does |
 |---|---|---|
-| `HOST` | `127.0.0.1` | Bind address |
-| `PORT` | `8000` | Listen port |
-| `WORK_DIR` | `./work` | Temporary job folder root |
-| `MAX_UPLOAD_MB` | `4096` | Maximum upload file size in MB |
-| `JOB_TTL_MIN` | `60` | Minutes before job folders expire |
-| `FFMPEG_PATH` | auto | Custom path to `ffmpeg` binary |
-| `FFPROBE_PATH` | auto | Custom path to `ffprobe` binary |
-| `NODE_PATH` | auto | Custom path to `node` binary for `yt-dlp` |
+| `HOST` | `127.0.0.1` | Bind address. Use `0.0.0.0` to share on your network. |
+| `PORT` | `8000` | Port |
+| `WORK_DIR` | `./work` | Temporary job files |
+| `MAX_UPLOAD_MB` | `4096` | Upload size limit |
+| `JOB_TTL_MIN` | `60` | Minutes before finished files are deleted |
+| `MAX_WORKERS` | `2` | Jobs processed at the same time |
+| `VIDEO_ENCODER` | `auto` | `auto`, `libx264`, `h264_nvenc`, `h264_qsv`, `h264_amf` |
+| `YTDLP_COOKIES_FILE` | `secrets/youtube_cookies.txt` if present | Netscape cookies file for YouTube |
+| `YTDLP_COOKIES_BROWSER` | – | e.g. `firefox` or `chrome:Profile 1` |
+| `FFMPEG_PATH` / `FFPROBE_PATH` | auto | Custom FFmpeg / FFprobe binaries |
+| `YTDLP_NODE_PATH` / `YTDLP_DENO_PATH` | auto | JavaScript runtime for YouTube |
 
-## Test
+## API
+
+| Method | Path | |
+|---|---|---|
+| `GET` | `/api/health` | Tool versions, active encoder, GPU hint, cookie status |
+| `POST` | `/api/jobs` | Form fields `format` (mp4/mov/mp3/wav), optional `quality` (720/1080/1440/2160/source), plus `url` **or** `file` → `{id}` |
+| `GET` | `/api/jobs/{id}` | Status, stage, progress, speed, ETA, report |
+| `POST` | `/api/jobs/{id}/cancel` | Cancel a running job |
+| `GET` | `/api/jobs/{id}/download` | The finished file |
+
+## How it works
+
+```
+ link ──► yt-dlp ──────┐                      ┌──► copy video  ─┐
+ (best stream ≤ quality,│                      │                 │
+  prefers H.264/AAC)    ├─► FFprobe ─► plan ───┤                 ├─► FFmpeg ─► FFprobe ─► download
+ upload ───────────────┘   (inspect)  (per     ├──► encode video ─┤   (convert)  (8 checks)
+                                       stream) └──► fix audio ────┘
+```
+
+| File | Role |
+|---|---|
+| `app/acquire.py` | yt-dlp download (stream selection, cookies, errors) and upload saving |
+| `app/probe.py` | FFprobe → `MediaInfo` (codecs, frame rate/VFR, HDR, rotation) |
+| `app/presets.py` | **The decisions**: copy vs encode per stream, quality cap, FFmpeg arguments |
+| `app/encoders.py` | GPU/CPU H.264 encoder detection |
+| `app/convert.py` | Runs FFmpeg with progress, speed and cancel |
+| `app/validate.py` | 8 output checks (streams, codecs, 48 kHz, CFR, duration, A/V offset, resolution) |
+| `app/jobs.py` | Job queue, progress/ETA, disk check, cleanup |
+| `app/main.py` | FastAPI routes |
+| `static/` | The single-page UI (plain HTML/CSS/JS) |
+
+## Tests
 
 ```powershell
 pytest -q
 ```
 
-Tests generate synthetic clips with `ffmpeg` (`lavfi`), verify probe/preset/convert/validate logic, and test the FastAPI endpoints.
+About 80 tests. They generate synthetic clips with FFmpeg (VP9/Opus, variable frame rate, odd
+sizes, HDR HLG, 44.1 kHz audio, audio-only, 60-second files) and run the real pipeline
+end to end, including cancelling a running job. No network is needed.
 
-## Docker
+## Docker / hosting later
 
 ```bash
 docker build -t editor-media-downloader .
-docker run --rm -p 8000:8000 editor-media-downloader
+docker run --rm -p 8000:8000 -v ./secrets:/app/secrets editor-media-downloader
 ```
 
-The container listens on `0.0.0.0:8000` with Python 3.13, FFmpeg, and Node.js installed.
+Before putting it online:
+- Add a password (or put it behind your company VPN).
+- YouTube blocks most cloud/VPS addresses, so you'll need cookies.
+- Re-encoding needs CPU or a GPU instance. Serverless platforms (Vercel, Netlify) don't fit:
+  they limit request size and run time.
 
-## Legal Notice
+## Legal
 
-Only download media you own or have permission to use. Downloading content from third-party platforms may be subject to copyright law and platform Terms of Service; you are solely responsible for ensuring you have the right to use any media processed with this tool.
+Only download media you own or have permission to use. Downloading from third-party
+platforms may be restricted by copyright law and the platform's Terms of Service. You are
+responsible for how you use this tool.

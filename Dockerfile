@@ -12,6 +12,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app/ ./app/
 COPY static/ ./static/
 COPY run.py .
+RUN mkdir -p /app/secrets
 
 ENV HOST=0.0.0.0 \
     PORT=8000 \
