@@ -1,0 +1,172 @@
+"""FastAPI application, API routes, health checks, and static asset serving."""
+
+from __future__ import annotations
+
+import subprocess
+from contextlib import asynccontextmanager
+
+import yt_dlp.version
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.acquire import AcquireError, UploadTooLargeError, save_upload, validate_url
+from app.config import STATIC_DIR, Settings, load_settings
+from app.jobs import JobManager
+from app.presets import SUPPORTED_FORMATS
+
+_MEDIA_TYPES = {
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+}
+
+
+def _probe_tool_version(binary_path: str | None) -> str | None:
+    if not binary_path:
+        return None
+    try:
+        proc = subprocess.run(
+            [binary_path, "-version"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    first_line = (proc.stdout or "").splitlines()[0:1]
+    return first_line[0].strip() if first_line else "unknown"
+
+
+def create_app() -> FastAPI:
+    settings: Settings = load_settings()
+    manager = JobManager(settings)
+
+    @asynccontextmanager
+    async def lifespan(app_instance: FastAPI):
+        app_instance.state.settings = settings
+        app_instance.state.jobs = manager
+        manager.start()
+        try:
+            yield
+        finally:
+            manager.shutdown()
+
+    app_instance = FastAPI(
+        title="Editor-Ready Media Downloader",
+        lifespan=lifespan,
+        telemetry={"tracing": False, "metrics": False, "logs": False},
+    )
+
+    @app_instance.get("/api/health")
+    def health() -> JSONResponse:
+        ffmpeg_ver = _probe_tool_version(settings.ffmpeg_path)
+        ffprobe_ver = _probe_tool_version(settings.ffprobe_path)
+        ytdlp_ver = getattr(yt_dlp.version, "__version__", None)
+        missing = [
+            name
+            for name, val in (
+                ("ffmpeg", ffmpeg_ver),
+                ("ffprobe", ffprobe_ver),
+                ("yt-dlp", ytdlp_ver),
+            )
+            if not val
+        ]
+        payload = {
+            "ffmpeg": ffmpeg_ver,
+            "ffprobe": ffprobe_ver,
+            "ytdlp": ytdlp_ver,
+        }
+        status_code = 503 if missing else 200
+        return JSONResponse(status_code=status_code, content=payload)
+
+    @app_instance.post("/api/jobs")
+    async def create_job(
+        request: Request,
+        format: str = Form("mp4"),
+        url: str | None = Form(None),
+        file: UploadFile | None = File(None),
+    ) -> dict[str, str]:
+        fmt = (format or "").strip().lower()
+        if fmt not in SUPPORTED_FORMATS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported format '{format}'. Choose one of: mp4, mov, mp3, wav.",
+            )
+
+        has_url = bool(url and url.strip())
+        has_file = bool(file and file.filename)
+        if has_url == has_file:
+            raise HTTPException(
+                status_code=400,
+                detail="Provide either a URL or an uploaded file.",
+            )
+
+        job_manager: JobManager = request.app.state.jobs
+
+        if has_url:
+            try:
+                clean_url = validate_url(url or "")
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            job = job_manager.submit_url_job(fmt=fmt, url=clean_url)
+            return {"id": job.id}
+
+        assert file is not None
+        job_id, job_dir = job_manager.create_job_dir()
+        try:
+            acquired = await save_upload(file, job_dir, settings.max_upload_bytes)
+        except UploadTooLargeError as exc:
+            raise HTTPException(status_code=413, detail=str(exc)) from exc
+        except AcquireError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        job = job_manager.submit_upload_job(
+            job_id=job_id,
+            job_dir=job_dir,
+            fmt=fmt,
+            source_path=acquired.source_path,
+            title=acquired.title,
+        )
+        return {"id": job.id}
+
+    @app_instance.get("/api/jobs/{job_id}")
+    def get_job(job_id: str, request: Request) -> dict:
+        job_manager: JobManager = request.app.state.jobs
+        snapshot = job_manager.get_job_snapshot(job_id)
+        if snapshot is None:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        return snapshot
+
+    @app_instance.get("/api/jobs/{job_id}/download")
+    def download_job(job_id: str, request: Request) -> FileResponse:
+        job_manager: JobManager = request.app.state.jobs
+        target = job_manager.get_download_target(job_id)
+        if target is None:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        status, output_path, output_filename = target
+        if status != "done" or output_path is None or not output_path.is_file():
+            raise HTTPException(status_code=409, detail="Output file is not ready for download.")
+
+        media_type = _MEDIA_TYPES.get(output_path.suffix.lower(), "application/octet-stream")
+        return FileResponse(
+            path=output_path,
+            filename=output_filename or output_path.name,
+            media_type=media_type,
+        )
+
+    if STATIC_DIR.is_dir():
+        app_instance.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+        @app_instance.get("/")
+        def index() -> FileResponse:
+            return FileResponse(STATIC_DIR / "index.html")
+
+    return app_instance
+
+
+app = create_app()
