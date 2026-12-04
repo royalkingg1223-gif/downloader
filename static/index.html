@@ -25,6 +25,11 @@
       <pre id="health-command" class="mono-code hidden"></pre>
     </div>
 
+    <div id="info-banner" class="banner banner-info hidden" role="status">
+      <div id="info-title" class="banner-title"></div>
+      <p id="info-message" class="banner-text"></p>
+    </div>
+
     <section id="input-card" class="card" aria-label="Media conversion form">
       <div class="tabs" role="tablist" aria-label="Input source">
         <button
@@ -64,6 +69,9 @@
             spellcheck="false"
           />
           <p id="url-hint" class="field-hint hidden"></p>
+          <p id="cookie-hint" class="field-note hidden">
+            YouTube may ask for a signed-in session on some networks. See README → YouTube cookies.
+          </p>
         </div>
 
         <div id="panel-upload" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-upload">
@@ -168,6 +176,18 @@
           </div>
         </div>
 
+        <div id="quality-section" class="format-section">
+          <div id="quality-group-label" class="section-label">Quality</div>
+          <div class="segmented" role="radiogroup" aria-labelledby="quality-group-label">
+            <button type="button" class="segment" role="radio" aria-checked="false" data-quality="720" tabindex="-1">720p</button>
+            <button type="button" class="segment selected" role="radio" aria-checked="true" data-quality="1080" tabindex="0">1080p</button>
+            <button type="button" class="segment" role="radio" aria-checked="false" data-quality="1440" tabindex="-1">1440p</button>
+            <button type="button" class="segment" role="radio" aria-checked="false" data-quality="2160" tabindex="-1">4K</button>
+            <button type="button" class="segment" role="radio" aria-checked="false" data-quality="source" tabindex="-1">Original</button>
+          </div>
+          <p id="quality-hint" class="field-note"></p>
+        </div>
+
         <button id="convert-btn" type="submit" class="btn-primary btn-full" disabled>
           Convert
         </button>
@@ -191,10 +211,16 @@
           <span id="progress-pct" class="mono-text">0%</span>
           <span id="job-title" class="job-title"></span>
         </div>
+
+        <div class="progress-sub">
+          <span id="progress-stats" class="mono-muted"></span>
+          <button id="cancel-btn" type="button" class="btn-ghost-sm">Cancel</button>
+        </div>
       </div>
 
       <div id="done-card" class="card hidden">
         <div id="done-summary" class="done-summary"></div>
+        <p id="done-perf" class="done-perf"></p>
 
         <div class="report-block">
           <div class="report-row">
@@ -220,7 +246,7 @@
       </div>
 
       <div id="error-card" class="card card-error hidden" role="alert">
-        <div class="error-title">Conversion failed</div>
+        <div id="error-title" class="error-title">Conversion failed</div>
         <p id="error-message" class="error-message"></p>
         <div class="error-actions">
           <button id="try-again-btn" type="button" class="btn-secondary">Try again</button>

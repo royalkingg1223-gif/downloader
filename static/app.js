@@ -42,6 +42,26 @@
   const downloadLink = document.getElementById("download-link");
   const convertAnotherBtn = document.getElementById("convert-another-btn");
 
+  const infoBanner = document.getElementById("info-banner");
+  const infoTitle = document.getElementById("info-title");
+  const infoMessage = document.getElementById("info-message");
+  const cookieHint = document.getElementById("cookie-hint");
+  const qualitySection = document.getElementById("quality-section");
+  const qualityButtons = Array.from(document.querySelectorAll(".segment"));
+  const qualityHint = document.getElementById("quality-hint");
+  const progressStats = document.getElementById("progress-stats");
+  const cancelBtn = document.getElementById("cancel-btn");
+  const donePerf = document.getElementById("done-perf");
+  const errorTitle = document.getElementById("error-title");
+
+  const QUALITY_HINTS = {
+    "720": "Smallest files. Fast to download and light to edit.",
+    "1080": "Recommended. Usually copied without re-encoding, so even hour-long videos finish quickly and edit smoothly.",
+    "1440": "Sharper, but YouTube only offers VP9/AV1 at this size, so the video is re-encoded (slower).",
+    "2160": "4K is re-encoded and heavy to edit on most laptops. Use it only if you need it.",
+    "source": "Keeps the original resolution.",
+  };
+
   const errorCard = document.getElementById("error-card");
   const errorMessage = document.getElementById("error-message");
   const tryAgainBtn = document.getElementById("try-again-btn");
@@ -49,6 +69,9 @@
   let activeTab = "link";
   let selectedFormat = "mp4";
   let selectedFile = null;
+  let selectedQuality = "1080";
+  let qualityTouched = false;
+  let currentJobId = null;
   let pollTimer = null;
   let isSubmitting = false;
 
@@ -131,8 +154,53 @@
     }
   }
 
+  function formatEta(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return "";
+    if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s left`;
+    if (seconds < 3600) return `about ${Math.round(seconds / 60)} min left`;
+    const h = Math.floor(seconds / 3600);
+    return `about ${h} h ${Math.round((seconds % 3600) / 60)} min left`;
+  }
+
+  function formatElapsed(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return "";
+    if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`;
+    const m = Math.floor(seconds / 60);
+    const sec = Math.round(seconds % 60);
+    if (m < 60) return `${m} min ${sec} s`;
+    return `${Math.floor(m / 60)} h ${m % 60} min`;
+  }
+
+  function updateQualityUi() {
+    const isVideo = selectedFormat === "mp4" || selectedFormat === "mov";
+    qualitySection.classList.toggle("hidden", !isVideo);
+    let hint = QUALITY_HINTS[selectedQuality] || "";
+    qualityHint.classList.remove("warn");
+    if (selectedFormat === "mov") {
+      hint = "ProRes is always re-encoded and large: about 60 GB per hour at 1080p. " + hint;
+      qualityHint.classList.add("warn");
+    }
+    qualityHint.textContent = hint;
+  }
+
+  function setQuality(q, moveFocus = false) {
+    selectedQuality = q;
+    for (const btn of qualityButtons) {
+      const match = btn.dataset.quality === q;
+      btn.classList.toggle("selected", match);
+      btn.setAttribute("aria-checked", String(match));
+      btn.tabIndex = match ? 0 : -1;
+      if (match && moveFocus) btn.focus();
+    }
+    updateQualityUi();
+  }
+
   function setTab(tab) {
     activeTab = tab;
+    if (!qualityTouched) {
+      // Links: cap at 1080p (fast, smooth). Uploads: keep the file's own resolution.
+      setQuality(tab === "link" ? "1080" : "source");
+    }
     for (const btn of tabButtons) {
       const isSelected = btn.dataset.tab === tab;
       btn.classList.toggle("active", isSelected);
@@ -145,6 +213,7 @@
 
   function setSelectedFormat(fmt, moveFocus = false) {
     selectedFormat = fmt;
+    updateQualityUi();
     for (const card of formatCards) {
       const match = card.dataset.format === fmt;
       card.classList.toggle("selected", match);
@@ -204,6 +273,11 @@
     progressTrack.setAttribute("aria-valuenow", String(pct));
     progressPct.textContent = `${pct}%`;
     jobTitleEl.textContent = job.title || "";
+    const stats = [];
+    if (job.speed) stats.push(job.speed);
+    if (job.eta_seconds !== null && job.eta_seconds !== undefined) stats.push(formatEta(job.eta_seconds));
+    progressStats.textContent = stats.join(" · ");
+    cancelBtn.disabled = !currentJobId;
   }
 
   function renderDone(jobId, job) {
@@ -223,6 +297,19 @@
       parts.push(r.codec_summary);
     }
     doneSummary.textContent = parts.join(" · ");
+
+    donePerf.textContent = "";
+    const total = r.timings && r.timings.total;
+    if (total) {
+      const strong = document.createElement("strong");
+      strong.textContent = `Ready in ${formatElapsed(total)}`;
+      donePerf.appendChild(strong);
+    }
+    let how = "";
+    if (r.video_action === "copy") how = "video copied without re-encoding (original quality)";
+    else if (r.video_action === "encode" && r.encoder) how = `video re-encoded with ${r.encoder}`;
+    else if (r.video_action === "none") how = "audio only";
+    if (how) donePerf.appendChild(document.createTextNode(`${total ? " · " : ""}${how}`));
 
     fixesList.textContent = "";
     const fixes = r.fixes && r.fixes.length ? r.fixes : ["No re-encode needed"];
@@ -260,7 +347,8 @@
     showView("done");
   }
 
-  function renderError(message) {
+  function renderError(message, title = "Conversion failed") {
+    errorTitle.textContent = title;
     errorMessage.textContent = message || "Something went wrong while converting this file.";
     showView("error");
   }
@@ -274,12 +362,20 @@
       const job = await resp.json();
       if (job.status === "done") {
         stopPolling();
+        currentJobId = null;
         renderDone(jobId, job);
         return;
       }
       if (job.status === "error") {
         stopPolling();
+        currentJobId = null;
         renderError(job.error);
+        return;
+      }
+      if (job.status === "cancelled") {
+        stopPolling();
+        currentJobId = null;
+        renderError("The job was cancelled and its temporary files were deleted.", "Cancelled");
         return;
       }
       renderRunning(job);
@@ -296,6 +392,16 @@
       const data = await resp.json();
       if (resp.ok) {
         healthBanner.classList.add("hidden");
+        cookieHint.classList.toggle("hidden", data.youtube_cookies !== "none");
+        if (data.youtube_cookies === "missing_file") {
+          infoTitle.textContent = "YouTube cookies file not found";
+          infoMessage.textContent = "YTDLP_COOKIES_FILE points to a file that doesn't exist. Check the path in your environment.";
+          infoBanner.classList.remove("hidden");
+        } else if (data.encoder_hint) {
+          infoTitle.textContent = "Faster conversions available";
+          infoMessage.textContent = `${data.encoder_hint} Until then, re-encoding uses the CPU.`;
+          infoBanner.classList.remove("hidden");
+        }
         return;
       }
       const missing = [];
@@ -392,6 +498,9 @@
 
     const formData = new FormData();
     formData.append("format", selectedFormat);
+    if (selectedFormat === "mp4" || selectedFormat === "mov") {
+      formData.append("quality", selectedQuality);
+    }
     if (activeTab === "link") {
       const cleaned = urlInput.value.trim();
       urlInput.value = cleaned;
@@ -418,12 +527,42 @@
       if (!resp.ok) {
         throw new Error(payload.detail || "Could not start conversion.");
       }
+      currentJobId = payload.id;
       pollJob(payload.id);
     } catch (err) {
       renderError(err.message || "Request failed.");
     } finally {
       isSubmitting = false;
       updateConvertButton();
+    }
+  });
+
+  // Quality segmented control (click + arrow navigation)
+  qualityButtons.forEach((btn, index) => {
+    btn.addEventListener("click", () => {
+      qualityTouched = true;
+      setQuality(btn.dataset.quality);
+    });
+    btn.addEventListener("keydown", (e) => {
+      let next = null;
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") next = (index + 1) % qualityButtons.length;
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = (index - 1 + qualityButtons.length) % qualityButtons.length;
+      if (next !== null) {
+        e.preventDefault();
+        qualityTouched = true;
+        setQuality(qualityButtons[next].dataset.quality, true);
+      }
+    });
+  });
+
+  cancelBtn.addEventListener("click", async () => {
+    if (!currentJobId) return;
+    cancelBtn.disabled = true;
+    progressStats.textContent = "Cancelling…";
+    try {
+      await fetch(`/api/jobs/${encodeURIComponent(currentJobId)}/cancel`, { method: "POST" });
+    } catch {
+      cancelBtn.disabled = false;
     }
   });
 
@@ -442,5 +581,6 @@
   });
 
   checkHealth();
+  setQuality(selectedQuality);
   updateConvertButton();
 })();

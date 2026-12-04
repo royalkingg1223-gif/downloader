@@ -183,6 +183,15 @@ def select_formats(output_format: str, max_short: int | None) -> tuple[str, list
     )
 
 
+COOKIE_HOSTS = ("youtube.com", "youtu.be", "youtube-nocookie.com")
+
+
+def cookies_allowed_for(url: str) -> bool:
+    """Signed-in cookies are only ever sent for YouTube links, never for arbitrary sites."""
+    host = (urlparse(url).hostname or "").lower().rstrip(".")
+    return any(host == h or host.endswith("." + h) for h in COOKIE_HOSTS)
+
+
 def build_ydl_opts(
     settings: Settings,
     job_dir: Path,
@@ -190,6 +199,7 @@ def build_ydl_opts(
     max_short: int | None,
     progress_hook: Callable[[dict], None] | None,
     ytdlp_logger: _YtdlpLogger,
+    url: str = "",
 ) -> dict:
     fmt, sort = select_formats(output_format, max_short)
     opts: dict = {
@@ -213,10 +223,11 @@ def build_ydl_opts(
     ffmpeg_loc = _resolve_ffmpeg_location(settings.ffmpeg_path)
     if ffmpeg_loc:
         opts["ffmpeg_location"] = ffmpeg_loc
-    if settings.cookies_mode == "file":
-        opts["cookiefile"] = str(settings.cookies_file)
-    elif settings.cookies_mode == "browser":
-        opts["cookiesfrombrowser"] = settings.cookies_from_browser
+    if cookies_allowed_for(url):
+        if settings.cookies_mode == "file":
+            opts["cookiefile"] = str(settings.cookies_file)
+        elif settings.cookies_mode == "browser":
+            opts["cookiesfrombrowser"] = settings.cookies_from_browser
     return opts
 
 
@@ -265,7 +276,9 @@ def download_url(
                 on_progress(99.0)
 
     ytdlp_logger = _YtdlpLogger()
-    ydl_opts = build_ydl_opts(settings, job_dir, output_format, max_short, _progress_hook, ytdlp_logger)
+    ydl_opts = build_ydl_opts(
+        settings, job_dir, output_format, max_short, _progress_hook, ytdlp_logger, url=url
+    )
 
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:

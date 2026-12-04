@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.acquire import (
+    cookies_allowed_for,
     RATE_LIMIT_MESSAGE,
     _YtdlpLogger,
     build_ydl_opts,
@@ -163,7 +164,7 @@ def test_cookies_file_option(monkeypatch, tmp_path: Path):
     cookie = tmp_path / "c.txt"
     cookie.write_text("# Netscape HTTP Cookie File\n")
     s = _settings(monkeypatch, YTDLP_COOKIES_FILE=str(cookie))
-    opts = build_ydl_opts(s, tmp_path, "mp4", 1080, None, _YtdlpLogger())
+    opts = build_ydl_opts(s, tmp_path, "mp4", 1080, None, _YtdlpLogger(), url="https://www.youtube.com/watch?v=x")
     assert opts["cookiefile"] == str(cookie)
     assert "cookiesfrombrowser" not in opts
     assert s.cookies_mode == "file"
@@ -171,7 +172,7 @@ def test_cookies_file_option(monkeypatch, tmp_path: Path):
 
 def test_cookies_browser_option(monkeypatch, tmp_path: Path):
     s = _settings(monkeypatch, YTDLP_COOKIES_BROWSER="chrome:Profile 1")
-    opts = build_ydl_opts(s, tmp_path, "mp4", 1080, None, _YtdlpLogger())
+    opts = build_ydl_opts(s, tmp_path, "mp4", 1080, None, _YtdlpLogger(), url="https://youtu.be/x")
     assert opts["cookiesfrombrowser"] == ("chrome", "Profile 1", None, None)
 
 
@@ -309,3 +310,16 @@ def test_api_upload_with_quality_reports_timings(monkeypatch, tmp_path: Path, te
         assert report["video_action"] == "encode"
         assert report["encoder"] == "CPU (x264)"
         assert "convert" in report["timings"]
+
+
+def test_cookies_only_sent_to_youtube(monkeypatch, tmp_path: Path):
+    cookie = tmp_path / "c.txt"
+    cookie.write_text("# Netscape HTTP Cookie File\n")
+    s = _settings(monkeypatch, YTDLP_COOKIES_FILE=str(cookie))
+    for bad in ["https://evil.example.com/v", "https://youtube.com.evil.net/v",
+                "https://notyoutube.com/watch?v=1"]:
+        assert not cookies_allowed_for(bad)
+        assert "cookiefile" not in build_ydl_opts(s, tmp_path, "mp4", 1080, None, _YtdlpLogger(), url=bad)
+    for good in ["https://www.youtube.com/watch?v=1", "https://youtu.be/1", "https://m.youtube.com/x",
+                 "https://music.youtube.com/watch?v=1"]:
+        assert cookies_allowed_for(good)
