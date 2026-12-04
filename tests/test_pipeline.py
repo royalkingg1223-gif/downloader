@@ -128,6 +128,7 @@ def test_friendly_ytdlp_error_mapping():
     assert "unavailable" in friendly_ytdlp_error(Exception("ERROR: Video unavailable")).lower()
     assert "not a bot" in friendly_ytdlp_error(Exception("Sign in to confirm you’re not a bot")).lower()
     assert "unsupported" in friendly_ytdlp_error(Exception("ERROR: Unsupported URL: https://example.com")).lower()
+    assert "403" in friendly_ytdlp_error(Exception("ERROR: Unable to download webpage: HTTP Error 403: Forbidden")).lower()
     assert "network" in friendly_ytdlp_error(Exception("ERROR: Unable to download webpage: Connection timed out")).lower()
 
 

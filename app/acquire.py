@@ -70,6 +70,8 @@ def friendly_ytdlp_error(exc: Exception) -> str:
         return "This video is unavailable or has been removed."
     if "unsupported url" in lower:
         return "Unsupported URL. This site or link format is not supported."
+    if "http error 403" in lower or "403: forbidden" in lower:
+        return "Access denied (HTTP 403) while fetching this URL."
     if any(
         needle in lower
         for needle in (
