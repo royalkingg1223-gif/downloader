@@ -77,7 +77,7 @@ def test_pipeline_all_valid_combinations(
         ffprobe_path=ffprobe_bin,
     )
     assert validation.passed is True, f"Failed checks: {[c for c in validation.checks if not c.passed]}"
-    assert len(validation.checks) == 7
+    assert len(validation.checks) == 8
     assert all(c.passed for c in validation.checks)
 
     if fmt == "mp4" and info.has_video:
@@ -233,8 +233,8 @@ def test_api_upload_pipeline_and_download(
         state = _wait_job(client, job_id)
         assert state["status"] == "done", state
         assert state["stage"] == "done"
-        assert state["report"]["checks_passed"] == 7
-        assert state["report"]["checks_total"] == 7
+        assert state["report"]["checks_passed"] == 8
+        assert state["report"]["checks_total"] == 8
 
         dl = client.get(f"/api/jobs/{job_id}/download")
         assert dl.status_code == 200

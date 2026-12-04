@@ -1,4 +1,4 @@
-"""In-memory job store, ThreadPoolExecutor worker orchestration, and TTL cleanup."""
+"""In-memory job store, ThreadPoolExecutor worker orchestration, cancellation, and TTL cleanup."""
 
 from __future__ import annotations
 
@@ -12,19 +12,29 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from app.acquire import AcquireError, download_url, sanitize_title
+from app.acquire import AcquireCancelled, AcquireError, download_url, sanitize_title
 from app.config import Settings
-from app.convert import ConvertError, convert_media
-from app.presets import PresetError, build_plan
+from app.convert import ConvertCancelled, ConvertError, convert_media
+from app.encoders import EncoderCache
+from app.presets import QUALITY_LIMITS, Plan, PresetError, build_plan, parse_quality
 from app.probe import MediaInfo, ProbeError, parse_rate, probe_file
 from app.validate import ValidationResult, validate_output
 
 logger = logging.getLogger(__name__)
 
-JobStatus = Literal["queued", "running", "done", "error"]
+JobStatus = Literal["queued", "running", "done", "error", "cancelled"]
 JobStage = Literal["downloading", "inspecting", "converting", "validating", "done"]
 
 _CLEANUP_INTERVAL_SECONDS = 300.0
+_DISK_HEADROOM_BYTES = 300 * 1024 * 1024
+
+
+class JobCancelled(Exception):
+    pass
+
+
+class DiskSpaceError(Exception):
+    pass
 
 
 @dataclass
@@ -32,6 +42,7 @@ class Job:
     id: str
     output_format: str
     job_dir: Path
+    quality: str = "1080"
     title: str = "Processing..."
     status: JobStatus = "queued"
     stage: JobStage = "downloading"
@@ -42,6 +53,33 @@ class Job:
     output_filename: str | None = None
     created_at: float = field(default_factory=time.time)
     finished_at: float | None = None
+    stage_started_at: float = field(default_factory=time.time)
+    speed: str | None = None
+    eta_seconds: float | None = None
+    cancel_event: threading.Event = field(default_factory=threading.Event)
+
+
+def _fmt_rate(bytes_per_sec: float) -> str:
+    mb = bytes_per_sec / (1024 * 1024)
+    return f"{mb:.1f} MB/s" if mb >= 1 else f"{bytes_per_sec / 1024:.0f} KB/s"
+
+
+def estimate_output_bytes(plan: Plan, info: MediaInfo, source_bytes: int) -> int:
+    """Rough upper estimate of the output size, used to fail early when the disk is too small."""
+    dur = max(info.duration, 1.0)
+    fps = parse_rate(info.target_fps) or 30.0
+    w = plan.out_width or info.width or 1920
+    h = plan.out_height or info.height or 1080
+    pixels_per_sec = w * h * fps
+    if plan.output_format == "mp3":
+        return int(320_000 / 8 * dur)
+    if plan.output_format == "wav":
+        return int(48_000 * 3 * max(info.channels or 2, 2) * dur)
+    if plan.output_format == "mov":  # ProRes 422 ≈ 2.4 bits/pixel + PCM 24-bit
+        return int(pixels_per_sec * 2.4 / 8 * dur + 48_000 * 3 * 2 * dur)
+    if plan.video_action == "copy":
+        return int(source_bytes * 1.05)
+    return int(pixels_per_sec * 0.2 / 8 * dur + 40_000 * dur)  # H.264 CRF 18 ≈ 0.2 bits/pixel
 
 
 def _format_fps_display(info: MediaInfo) -> str | None:
@@ -73,9 +111,9 @@ def _format_codec_summary(fmt: str, info: MediaInfo) -> str:
 def _build_report(
     output_path: Path,
     fmt: str,
-    plan_mode: str,
-    fixes: list[str],
+    plan: Plan,
     validation: ValidationResult,
+    timings: dict[str, float],
 ) -> dict:
     out_info = validation.output_info
     assert out_info is not None
@@ -90,8 +128,12 @@ def _build_report(
         "audio_codec": out_info.audio_codec,
         "sample_rate": out_info.sample_rate,
         "codec_summary": _format_codec_summary(fmt, out_info),
-        "mode": plan_mode,
-        "fixes": fixes,
+        "mode": plan.mode,
+        "video_action": plan.video_action,
+        "audio_action": plan.audio_action,
+        "encoder": plan.encoder_label,
+        "timings": {k: round(v, 1) for k, v in timings.items()},
+        "fixes": plan.fixes,
         "checks": [
             {"name": c.name, "passed": c.passed, "message": c.message}
             for c in validation.checks
@@ -114,6 +156,7 @@ class JobManager:
         )
         self._stop_event = threading.Event()
         self._cleanup_thread: threading.Thread | None = None
+        self.encoders = EncoderCache(settings.ffmpeg_path, settings.video_encoder)
 
     def start(self) -> None:
         self._settings.work_dir.mkdir(parents=True, exist_ok=True)
@@ -124,9 +167,14 @@ class JobManager:
             name="job-ttl-cleanup",
         )
         self._cleanup_thread.start()
+        # Detect the GPU encoder in the background so the first job doesn't wait for it.
+        threading.Thread(target=self.encoders.get, daemon=True, name="encoder-detect").start()
 
     def shutdown(self) -> None:
         self._stop_event.set()
+        with self._lock:
+            for job in self._jobs.values():
+                job.cancel_event.set()
         if self._cleanup_thread is not None:
             self._cleanup_thread.join(timeout=2.0)
         self._executor.shutdown(wait=False, cancel_futures=True)
@@ -148,9 +196,7 @@ class JobManager:
 
         with self._lock:
             active_ids = {
-                jid
-                for jid, job in self._jobs.items()
-                if job.status in {"queued", "running"}
+                jid for jid, job in self._jobs.items() if job.status in {"queued", "running"}
             }
             expired_ids = [
                 jid
@@ -161,18 +207,14 @@ class JobManager:
                 self._jobs.pop(jid, None)
 
         for entry in work_dir.iterdir():
-            if not entry.is_dir():
-                continue
-            if entry.name in active_ids:
+            if not entry.is_dir() or entry.name in active_ids:
                 continue
             try:
-                mtime = entry.stat().st_mtime
-                if mtime < cutoff:
+                if entry.stat().st_mtime < cutoff:
                     shutil.rmtree(entry, ignore_errors=True)
                     removed += 1
             except OSError:
                 logger.warning("Could not inspect or remove expired work dir %s", entry)
-
         return removed
 
     def create_job_dir(self) -> tuple[str, Path]:
@@ -181,36 +223,37 @@ class JobManager:
         job_dir.mkdir(parents=True, exist_ok=True)
         return job_id, job_dir
 
-    def submit_url_job(self, fmt: str, url: str) -> Job:
+    def submit_url_job(self, fmt: str, url: str, quality: str = "1080") -> Job:
         job_id, job_dir = self.create_job_dir()
-        job = Job(
-            id=job_id,
-            output_format=fmt,
-            job_dir=job_dir,
-            title=url,
-            status="queued",
-            stage="downloading",
-            progress=0.0,
-        )
+        job = Job(id=job_id, output_format=fmt, job_dir=job_dir, quality=parse_quality(quality),
+                  title=url, stage="downloading")
         with self._lock:
             self._jobs[job_id] = job
         self._executor.submit(self._run_job, job_id, url=url, source_path=None)
         return job
 
-    def submit_upload_job(self, job_id: str, job_dir: Path, fmt: str, source_path: Path, title: str) -> Job:
-        job = Job(
-            id=job_id,
-            output_format=fmt,
-            job_dir=job_dir,
-            title=title,
-            status="queued",
-            stage="inspecting",
-            progress=0.0,
-        )
+    def submit_upload_job(
+        self, job_id: str, job_dir: Path, fmt: str, source_path: Path, title: str,
+        quality: str = "source",
+    ) -> Job:
+        job = Job(id=job_id, output_format=fmt, job_dir=job_dir, quality=parse_quality(quality),
+                  title=title, stage="inspecting")
         with self._lock:
             self._jobs[job_id] = job
         self._executor.submit(self._run_job, job_id, url=None, source_path=source_path)
         return job
+
+    def cancel(self, job_id: str) -> bool:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None:
+                return False
+            if job.status in {"queued", "running"}:
+                job.cancel_event.set()
+                if job.status == "queued":
+                    job.status = "cancelled"
+                    job.finished_at = time.time()
+            return True
 
     def get_job_snapshot(self, job_id: str) -> dict | None:
         with self._lock:
@@ -223,6 +266,10 @@ class JobManager:
                 "stage": job.stage,
                 "progress": round(job.progress, 1),
                 "title": job.title,
+                "quality": job.quality,
+                "speed": job.speed,
+                "eta_seconds": round(job.eta_seconds) if job.eta_seconds is not None else None,
+                "elapsed_seconds": round(time.time() - job.created_at, 1),
                 "error": job.error,
                 "report": job.report,
             }
@@ -239,37 +286,69 @@ class JobManager:
             job = self._jobs.get(job_id)
             if job is None:
                 return
+            if "stage" in fields and fields["stage"] != job.stage:
+                job.stage_started_at = time.time()
+                job.speed = None
+                job.eta_seconds = None
             for key, value in fields.items():
                 setattr(job, key, value)
+
+    def _check_cancel(self, job: Job) -> None:
+        if job.cancel_event.is_set():
+            raise JobCancelled()
+
+    def _check_disk(self, job_dir: Path, needed: int) -> None:
+        free = shutil.disk_usage(job_dir).free
+        if free < needed + _DISK_HEADROOM_BYTES:
+            raise DiskSpaceError(
+                f"Not enough disk space: this needs about {needed / 1024**3:.1f} GB, "
+                f"only {free / 1024**3:.1f} GB free. Free some space or pick a lower quality / MP4."
+            )
 
     def _run_job(self, job_id: str, url: str | None, source_path: Path | None) -> None:
         with self._lock:
             job = self._jobs.get(job_id)
-            if job is None:
+            if job is None or job.status == "cancelled":
                 return
-            fmt = job.output_format
-            job_dir = job.job_dir
-            title = job.title
+            fmt, job_dir, title, quality = job.output_format, job.job_dir, job.title, job.quality
+            cancel_event = job.cancel_event
+        max_short = QUALITY_LIMITS[quality]
+        timings: dict[str, float] = {}
 
         try:
             self._update(job_id, status="running")
 
             # 1. Acquire
             if url is not None:
+                t0 = time.monotonic()
                 self._update(job_id, stage="downloading", progress=0.0)
+
+                def _dl_stats(speed: float | None, eta: float | None) -> None:
+                    self._update(
+                        job_id,
+                        speed=_fmt_rate(speed) if speed else None,
+                        eta_seconds=float(eta) if eta is not None else None,
+                    )
+
                 acquired = download_url(
                     url=url,
                     job_dir=job_dir,
                     settings=self._settings,
                     on_progress=lambda pct: self._update(job_id, progress=pct),
                     on_title=lambda t: self._update(job_id, title=t),
+                    output_format=fmt,
+                    max_short=max_short,
+                    on_stats=_dl_stats,
+                    cancel_event=cancel_event,
                 )
                 src_path = acquired.source_path
                 title = acquired.title
                 self._update(job_id, title=title, progress=100.0)
+                timings["download"] = time.monotonic() - t0
             else:
                 assert source_path is not None
                 src_path = source_path
+            self._check_cancel(job)
 
             # 2. Inspect
             self._update(job_id, stage="inspecting", progress=0.0)
@@ -277,48 +356,73 @@ class JobManager:
             self._update(job_id, progress=100.0)
 
             # 3. Decide + Convert
-            plan = build_plan(info, fmt)
+            encoder = self.encoders.get().encoder
+            plan = build_plan(info, fmt, quality=quality, encoder=encoder)
+            self._check_disk(job_dir, estimate_output_bytes(plan, info, src_path.stat().st_size))
+
             safe_stem = sanitize_title(title)
             output_filename = f"{safe_stem}{plan.output_ext}"
             output_path = job_dir / output_filename
             if output_path.resolve() == src_path.resolve():
                 output_path = job_dir / f"{safe_stem}_ready{plan.output_ext}"
 
+            t0 = time.monotonic()
             self._update(job_id, stage="converting", progress=0.0)
+            duration = info.duration
+
+            def _conv_progress(pct: float) -> None:
+                self._update(job_id, progress=pct)
+
+            def _conv_speed(speed: float) -> None:
+                with self._lock:
+                    j = self._jobs.get(job_id)
+                    if j is None:
+                        return
+                    j.speed = f"{speed:.1f}× realtime"
+                    if speed > 0 and duration > 0:
+                        j.eta_seconds = duration * (1 - j.progress / 100.0) / speed
+
             convert_media(
                 input_path=src_path,
                 output_path=output_path,
                 plan=plan,
-                duration=info.duration,
-                on_progress=lambda pct: self._update(job_id, progress=pct),
+                duration=duration,
+                on_progress=_conv_progress,
                 ffmpeg_path=self._settings.ffmpeg_path,
+                on_speed=_conv_speed,
+                cancel_event=cancel_event,
             )
+            timings["convert"] = time.monotonic() - t0
 
             # 4. Validate
             self._update(job_id, stage="validating", progress=0.0)
+            expected = (
+                (plan.out_width, plan.out_height)
+                if plan.out_width and plan.out_height else None
+            )
             validation = validate_output(
                 output_path=output_path,
                 source_info=info,
                 output_format=fmt,
                 ffprobe_path=self._settings.ffprobe_path,
+                expected_size=expected,
             )
             if not validation.passed:
-                failed_msg = validation.error or "Output validation failed."
                 self._update(
                     job_id,
                     status="error",
-                    error=failed_msg,
+                    error=validation.error or "Output validation failed.",
                     finished_at=time.time(),
                 )
                 return
 
-            report = _build_report(
-                output_path=output_path,
-                fmt=fmt,
-                plan_mode=plan.mode,
-                fixes=plan.fixes,
-                validation=validation,
-            )
+            # The source is no longer needed; free the disk (matters for hour-long videos).
+            if src_path.resolve() != output_path.resolve():
+                src_path.unlink(missing_ok=True)
+
+            with self._lock:
+                timings["total"] = time.time() - self._jobs[job_id].created_at
+            report = _build_report(output_path, fmt, plan, validation, timings)
             self._update(
                 job_id,
                 status="done",
@@ -327,20 +431,17 @@ class JobManager:
                 output_path=output_path,
                 output_filename=output_filename,
                 report=report,
+                speed=None,
+                eta_seconds=None,
                 finished_at=time.time(),
             )
-        except (AcquireError, ProbeError, PresetError, ConvertError) as exc:
-            self._update(
-                job_id,
-                status="error",
-                error=str(exc),
-                finished_at=time.time(),
-            )
+        except (JobCancelled, AcquireCancelled, ConvertCancelled):
+            self._update(job_id, status="cancelled", error="Cancelled.", finished_at=time.time())
+            shutil.rmtree(job_dir, ignore_errors=True)
+        except (AcquireError, ProbeError, PresetError, ConvertError, DiskSpaceError) as exc:
+            self._update(job_id, status="error", error=str(exc), finished_at=time.time())
         except Exception as exc:
             logger.exception("Unexpected error processing job %s", job_id)
             self._update(
-                job_id,
-                status="error",
-                error=f"Unexpected error: {exc}",
-                finished_at=time.time(),
+                job_id, status="error", error=f"Unexpected error: {exc}", finished_at=time.time()
             )

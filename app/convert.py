@@ -1,4 +1,4 @@
-"""FFmpeg subprocess runner with -progress pipe:1 parsing and stderr tail capture."""
+"""FFmpeg subprocess runner: -progress parsing, speed reporting, cancellation, stderr capture."""
 
 from __future__ import annotations
 
@@ -19,6 +19,10 @@ class ConvertError(Exception):
     """Raised when FFmpeg fails to convert the input file."""
 
 
+class ConvertCancelled(ConvertError):
+    """Raised when the job was cancelled while FFmpeg was running."""
+
+
 def _friendly_ffmpeg_error(stderr_tail: list[str]) -> str:
     """Distill a short user-friendly error message from the last lines of FFmpeg stderr."""
     for line in reversed(stderr_tail):
@@ -28,6 +32,8 @@ def _friendly_ffmpeg_error(stderr_tail: list[str]) -> str:
         lower = clean.lower()
         if "no such file" in lower:
             return "Source file could not be read by FFmpeg."
+        if "no space left" in lower:
+            return "The disk is full. Free some space and try again."
         if "invalid data found" in lower:
             return "Input file appears corrupted or uses an unsupported container."
         if "could not find codec" in lower or "unknown encoder" in lower:
@@ -38,24 +44,8 @@ def _friendly_ffmpeg_error(stderr_tail: list[str]) -> str:
     return "FFmpeg conversion failed."
 
 
-def convert_media(
-    input_path: str | Path,
-    output_path: str | Path,
-    plan: Plan,
-    duration: float,
-    on_progress: Callable[[float], None] | None = None,
-    ffmpeg_path: str | None = None,
-) -> Path:
-    """Run FFmpeg with the given Plan and stream progress updates (0..100)."""
-    ffmpeg = ffmpeg_path or load_settings().ffmpeg_path
-    if not ffmpeg:
-        raise ConvertError("ffmpeg binary is not available")
-
-    src = Path(input_path)
-    dst = Path(output_path)
-    dst.parent.mkdir(parents=True, exist_ok=True)
-
-    cmd = [
+def build_command(ffmpeg: str, src: Path, dst: Path, plan: Plan) -> list[str]:
+    return [
         ffmpeg,
         "-hide_banner",
         "-nostdin",
@@ -66,6 +56,28 @@ def convert_media(
         *plan.ffmpeg_args,
         str(dst),
     ]
+
+
+def convert_media(
+    input_path: str | Path,
+    output_path: str | Path,
+    plan: Plan,
+    duration: float,
+    on_progress: Callable[[float], None] | None = None,
+    ffmpeg_path: str | None = None,
+    on_speed: Callable[[float], None] | None = None,
+    cancel_event: threading.Event | None = None,
+) -> Path:
+    """Run FFmpeg with the given Plan, streaming progress (0..100) and speed (x realtime)."""
+    ffmpeg = ffmpeg_path or load_settings().ffmpeg_path
+    if not ffmpeg:
+        raise ConvertError("ffmpeg binary is not available")
+
+    src = Path(input_path)
+    dst = Path(output_path)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    cmd = build_command(ffmpeg, src, dst, plan)
+    logger.info("ffmpeg: %s", " ".join(cmd))
 
     proc = subprocess.Popen(
         cmd,
@@ -78,17 +90,23 @@ def convert_media(
     )
 
     stderr_tail: deque[str] = deque(maxlen=40)
-    full_stderr: list[str] = []
 
     def _drain_stderr() -> None:
         assert proc.stderr is not None
         for line in proc.stderr:
-            stripped = line.rstrip("\r\n")
-            stderr_tail.append(stripped)
-            full_stderr.append(stripped)
+            stderr_tail.append(line.rstrip("\r\n"))
+
+    def _watch_cancel() -> None:
+        assert cancel_event is not None
+        while proc.poll() is None:
+            if cancel_event.wait(0.25):
+                proc.kill()
+                return
 
     stderr_thread = threading.Thread(target=_drain_stderr, daemon=True)
     stderr_thread.start()
+    if cancel_event is not None:
+        threading.Thread(target=_watch_cancel, daemon=True).start()
 
     last_pct = -1.0
     if on_progress is not None:
@@ -112,6 +130,11 @@ def convert_media(
             if on_progress is not None and pct - last_pct >= 0.5:
                 on_progress(round(pct, 1))
                 last_pct = pct
+        elif key == "speed" and on_speed is not None and val.endswith("x"):
+            try:
+                on_speed(float(val[:-1]))
+            except ValueError:
+                pass
         elif key == "progress" and val == "end":
             break
 
@@ -119,14 +142,15 @@ def convert_media(
     returncode = proc.wait()
     stderr_thread.join(timeout=5.0)
 
+    if cancel_event is not None and cancel_event.is_set():
+        dst.unlink(missing_ok=True)
+        raise ConvertCancelled("Cancelled.")
+
     if returncode != 0:
         logger.error(
-            "FFmpeg failed (exit %s) for %s -> %s:\n%s",
-            returncode,
-            src,
-            dst,
-            "\n".join(full_stderr),
+            "FFmpeg failed (exit %s) for %s -> %s:\n%s", returncode, src, dst, "\n".join(stderr_tail)
         )
+        dst.unlink(missing_ok=True)
         raise ConvertError(_friendly_ffmpeg_error(list(stderr_tail)))
 
     if on_progress is not None:

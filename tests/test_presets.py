@@ -43,9 +43,10 @@ def test_mp4_ready_uses_stream_copy():
     plan = build_plan(info, "mp4")
     assert plan.mode == "copy"
     assert plan.output_ext == ".mp4"
-    assert "-c" in plan.ffmpeg_args
-    idx = plan.ffmpeg_args.index("-c")
-    assert plan.ffmpeg_args[idx + 1] == "copy"
+    args = plan.ffmpeg_args
+    assert args[args.index("-c:v") + 1] == "copy"
+    assert args[args.index("-c:a") + 1] == "copy"
+    assert plan.video_action == "copy" and plan.audio_action == "copy"
     assert "-movflags" in plan.ffmpeg_args
     assert "+faststart" in plan.ffmpeg_args
     assert "No re-encode needed" in plan.fixes
@@ -85,10 +86,13 @@ def test_mp4_transcodes_on_vp9_opus():
     assert any("Opus" in f and "AAC" in f for f in plan.fixes)
 
 
-def test_mp4_transcodes_on_44100_audio():
+def test_mp4_44100_audio_copies_video_and_encodes_audio_only():
     info = _make_info(sample_rate=44100)
     plan = build_plan(info, "mp4")
-    assert plan.mode == "transcode"
+    assert plan.mode == "copy"
+    assert plan.video_action == "copy"
+    assert plan.audio_action == "encode"
+    assert "libx264" not in plan.ffmpeg_args
     assert any("44.1 kHz" in f and "48 kHz" in f for f in plan.fixes)
 
 
@@ -96,7 +100,8 @@ def test_mp4_transcodes_on_odd_dimensions_and_yuv444p():
     info = _make_info(width=1279, height=719, pix_fmt="yuv444p")
     plan = build_plan(info, "mp4")
     assert plan.mode == "transcode"
-    assert "scale=trunc(iw/2)*2:trunc(ih/2)*2" in plan.ffmpeg_args
+    vf = plan.ffmpeg_args[plan.ffmpeg_args.index("-vf") + 1]
+    assert "scale=1278:718" in vf
     assert any("1279×719" in f and "1278×718" in f for f in plan.fixes)
     assert any("yuv444p" in f and "yuv420p" in f for f in plan.fixes)
 

@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from app.acquire import AcquireError, UploadTooLargeError, save_upload, validate_url
 from app.config import STATIC_DIR, Settings, load_settings
 from app.jobs import JobManager
-from app.presets import SUPPORTED_FORMATS
+from app.presets import SUPPORTED_FORMATS, PresetError, parse_quality
 
 _MEDIA_TYPES = {
     ".mp4": "video/mp4",
@@ -76,10 +76,15 @@ def create_app() -> FastAPI:
             )
             if not val
         ]
+        enc = manager.encoders.get() if ffmpeg_ver else None
         payload = {
             "ffmpeg": ffmpeg_ver,
             "ffprobe": ffprobe_ver,
             "ytdlp": ytdlp_ver,
+            "encoder": enc.encoder.label if enc else None,
+            "encoder_is_gpu": bool(enc and enc.encoder.is_gpu),
+            "encoder_hint": enc.hint if enc else None,
+            "youtube_cookies": settings.cookies_mode,
         }
         status_code = 503 if missing else 200
         return JSONResponse(status_code=status_code, content=payload)
@@ -88,6 +93,7 @@ def create_app() -> FastAPI:
     async def create_job(
         request: Request,
         format: str = Form("mp4"),
+        quality: str | None = Form(None),
         url: str | None = Form(None),
         file: UploadFile | None = File(None),
     ) -> dict[str, str]:
@@ -97,6 +103,11 @@ def create_app() -> FastAPI:
                 status_code=400,
                 detail=f"Unsupported format '{format}'. Choose one of: mp4, mov, mp3, wav.",
             )
+        try:
+            # Links default to 1080p (fast, smooth to edit); uploads keep their resolution.
+            q = parse_quality(quality or ("1080" if url else "source"))
+        except PresetError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         has_url = bool(url and url.strip())
         has_file = bool(file and file.filename)
@@ -113,7 +124,7 @@ def create_app() -> FastAPI:
                 clean_url = validate_url(url or "")
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
-            job = job_manager.submit_url_job(fmt=fmt, url=clean_url)
+            job = job_manager.submit_url_job(fmt=fmt, url=clean_url, quality=q)
             return {"id": job.id}
 
         assert file is not None
@@ -131,8 +142,16 @@ def create_app() -> FastAPI:
             fmt=fmt,
             source_path=acquired.source_path,
             title=acquired.title,
+            quality=q,
         )
         return {"id": job.id}
+
+    @app_instance.post("/api/jobs/{job_id}/cancel")
+    def cancel_job(job_id: str, request: Request) -> dict[str, bool]:
+        job_manager: JobManager = request.app.state.jobs
+        if not job_manager.cancel(job_id):
+            raise HTTPException(status_code=404, detail="Job not found.")
+        return {"ok": True}
 
     @app_instance.get("/api/jobs/{job_id}")
     def get_job(job_id: str, request: Request) -> dict:

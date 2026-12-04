@@ -28,8 +28,9 @@ def validate_output(
     source_info: MediaInfo,
     output_format: str,
     ffprobe_path: str | None = None,
+    expected_size: tuple[int, int] | None = None,
 ) -> ValidationResult:
-    """Validate the converted file against all 7 editor-readiness checks."""
+    """Validate the converted file against all 8 editor-readiness checks."""
     fmt = (output_format or "").strip().lower()
     target = Path(output_path)
     checks: list[CheckResult] = []
@@ -173,6 +174,20 @@ def validate_output(
             )
     else:
         checks.append(CheckResult("A/V sync offset", True, "N/A (single-stream output)"))
+
+    # 8. Resolution matches the plan (quality cap applied, even dimensions)
+    if is_video_fmt and out_info.has_video:
+        w, h = out_info.width or 0, out_info.height or 0
+        if expected_size and (w, h) != tuple(expected_size):
+            checks.append(
+                CheckResult("Resolution", False, f"Expected {expected_size[0]}×{expected_size[1]}, got {w}×{h}")
+            )
+        elif w % 2 or h % 2:
+            checks.append(CheckResult("Resolution", False, f"Odd dimensions {w}×{h}"))
+        else:
+            checks.append(CheckResult("Resolution", True, f"{w}×{h}"))
+    else:
+        checks.append(CheckResult("Resolution", True, "N/A (audio-only format)"))
 
     failed = [c for c in checks if not c.passed]
     return ValidationResult(

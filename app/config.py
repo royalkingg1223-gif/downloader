@@ -57,10 +57,30 @@ class Settings:
     ffprobe_path: str | None
     node_path: str | None
     deno_path: str | None
+    video_encoder: str = "auto"
+    cookies_file: Path | None = None
+    cookies_browser: str | None = None
 
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
+
+    @property
+    def cookies_mode(self) -> str:
+        """'file' | 'missing_file' | 'browser' | 'none' (for /api/health and error messages)."""
+        if self.cookies_file is not None:
+            return "file" if self.cookies_file.is_file() else "missing_file"
+        if self.cookies_browser:
+            return "browser"
+        return "none"
+
+    @property
+    def cookies_from_browser(self) -> tuple[str, str | None, None, None] | None:
+        """yt-dlp `cookiesfrombrowser` tuple from e.g. 'firefox' or 'chrome:Profile 1'."""
+        if not self.cookies_browser:
+            return None
+        browser, _, profile = self.cookies_browser.partition(":")
+        return (browser.strip().lower(), profile.strip() or None, None, None)
 
     @property
     def js_runtimes(self) -> dict[str, dict[str, str]]:
@@ -89,6 +109,19 @@ def load_settings() -> Settings:
         max_workers=_env_int("MAX_WORKERS", 2, minimum=1),
         ffmpeg_path=_resolve_binary("FFMPEG_PATH", "ffmpeg"),
         ffprobe_path=_resolve_binary("FFPROBE_PATH", "ffprobe"),
-        node_path=_resolve_binary("NODE_PATH", "node"),
-        deno_path=_resolve_binary("DENO_PATH", "deno"),
+        # NOT "NODE_PATH": that is Node.js's own module-search variable, often set to a folder.
+        node_path=_resolve_binary("YTDLP_NODE_PATH", "node"),
+        deno_path=_resolve_binary("YTDLP_DENO_PATH", "deno"),
+        video_encoder=os.getenv("VIDEO_ENCODER", "auto").strip() or "auto",
+        cookies_file=_cookies_file(),
+        cookies_browser=os.getenv("YTDLP_COOKIES_BROWSER", "").strip() or None,
     )
+
+
+def _cookies_file() -> Path | None:
+    raw = os.getenv("YTDLP_COOKIES_FILE", "").strip()
+    if raw:
+        p = Path(raw)
+        return p if p.is_absolute() else BASE_DIR / p
+    default = BASE_DIR / "secrets" / "youtube_cookies.txt"
+    return default if default.is_file() else None
