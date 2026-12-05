@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import logging
 import shutil
 import threading
@@ -177,7 +178,7 @@ class JobManager:
                 job.cancel_event.set()
         if self._cleanup_thread is not None:
             self._cleanup_thread.join(timeout=2.0)
-        self._executor.shutdown(wait=False, cancel_futures=True)
+        self._executor.shutdown(wait=os.getenv("DESKTOP_MODE") == "1", cancel_futures=True)
 
     def _cleanup_loop(self) -> None:
         while not self._stop_event.wait(_CLEANUP_INTERVAL_SECONDS):

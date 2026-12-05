@@ -3,35 +3,12 @@
 from __future__ import annotations
 
 import os
-import shutil
+from app.paths import DIRS, resolve_binary
 from dataclasses import dataclass
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
-
-
-def _resolve_binary(env_var: str, binary_name: str) -> str | None:
-    """Resolve a binary path from an environment variable or system PATH."""
-    configured = os.getenv(env_var, "").strip()
-    if configured:
-        candidate = Path(configured)
-        if candidate.is_file():
-            return str(candidate)
-        return shutil.which(configured)
-    found = shutil.which(binary_name)
-    if found:
-        return found
-    # Fallback on Windows when winget added FFmpeg to User PATH after this shell started.
-    if os.name == "nt" and binary_name in {"ffmpeg", "ffprobe"}:
-        local_app_data = os.getenv("LOCALAPPDATA", "")
-        if local_app_data:
-            winget_pkgs = Path(local_app_data) / "Microsoft" / "WinGet" / "Packages"
-            if winget_pkgs.is_dir():
-                matches = sorted(winget_pkgs.glob(f"Gyan.FFmpeg*/**/bin/{binary_name}.exe"))
-                if matches:
-                    return str(matches[-1])
-    return None
 
 
 def _env_int(name: str, default: int, minimum: int = 1) -> int:
@@ -68,6 +45,9 @@ class Settings:
     @property
     def cookies_mode(self) -> str:
         """'file' | 'missing_file' | 'browser' | 'none' (for /api/health and error messages)."""
+        if (os.getenv("DESKTOP_MODE") == "1" and not os.getenv("YTDLP_COOKIES_FILE")
+                and self.cookies_file and not self.cookies_file.is_file()):
+            return "browser" if self.cookies_browser else "none"
         if self.cookies_file is not None:
             return "file" if self.cookies_file.is_file() else "missing_file"
         if self.cookies_browser:
@@ -99,7 +79,7 @@ class Settings:
 def load_settings() -> Settings:
     """Load application settings from environment variables."""
     work_dir_raw = os.getenv("WORK_DIR", "").strip()
-    work_dir = Path(work_dir_raw) if work_dir_raw else (BASE_DIR / "work")
+    work_dir = Path(work_dir_raw) if work_dir_raw else (DIRS.user_cache_path / "work" if os.getenv("DESKTOP_MODE") == "1" else BASE_DIR / "work")
     return Settings(
         host=os.getenv("HOST", "127.0.0.1").strip() or "127.0.0.1",
         port=_env_int("PORT", 8000, minimum=1),
@@ -107,11 +87,11 @@ def load_settings() -> Settings:
         max_upload_mb=_env_int("MAX_UPLOAD_MB", 4096, minimum=1),
         job_ttl_min=_env_int("JOB_TTL_MIN", 60, minimum=1),
         max_workers=_env_int("MAX_WORKERS", 2, minimum=1),
-        ffmpeg_path=_resolve_binary("FFMPEG_PATH", "ffmpeg"),
-        ffprobe_path=_resolve_binary("FFPROBE_PATH", "ffprobe"),
+        ffmpeg_path=resolve_binary("FFMPEG_PATH", "ffmpeg"),
+        ffprobe_path=resolve_binary("FFPROBE_PATH", "ffprobe"),
         # NOT "NODE_PATH": that is Node.js's own module-search variable, often set to a folder.
-        node_path=_resolve_binary("YTDLP_NODE_PATH", "node"),
-        deno_path=_resolve_binary("YTDLP_DENO_PATH", "deno"),
+        node_path=resolve_binary("YTDLP_NODE_PATH", "node"),
+        deno_path=resolve_binary("YTDLP_DENO_PATH", "deno"),
         video_encoder=os.getenv("VIDEO_ENCODER", "auto").strip() or "auto",
         cookies_file=_cookies_file(),
         cookies_browser=os.getenv("YTDLP_COOKIES_BROWSER", "").strip() or None,
@@ -123,5 +103,7 @@ def _cookies_file() -> Path | None:
     if raw:
         p = Path(raw)
         return p if p.is_absolute() else BASE_DIR / p
+    if os.getenv("DESKTOP_MODE") == "1":
+        return DIRS.user_data_path / "secrets" / "youtube_cookies.txt"
     default = BASE_DIR / "secrets" / "youtube_cookies.txt"
     return default if default.is_file() else None

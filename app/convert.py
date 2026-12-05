@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from app import proc as child_process
 import subprocess
 import threading
 from collections import deque
@@ -79,7 +80,7 @@ def convert_media(
     cmd = build_command(ffmpeg, src, dst, plan)
     logger.info("ffmpeg: %s", " ".join(cmd))
 
-    proc = subprocess.Popen(
+    proc = child_process.popen(
         cmd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

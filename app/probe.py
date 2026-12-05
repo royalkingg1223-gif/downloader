@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from app import proc as child_process
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -148,7 +149,7 @@ def run_ffprobe_json(file_path: str | Path, ffprobe_path: str | None = None) -> 
         "-show_streams",
         str(target),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    proc = child_process.run(cmd, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         err = proc.stderr.strip() or f"ffprobe exited with status {proc.returncode}"
         raise ProbeError(err)

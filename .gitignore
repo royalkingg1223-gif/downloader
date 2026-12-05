@@ -18,3 +18,8 @@ tmp/
 secrets/
 cookies*.txt
 .playwright-mcp/
+
+build/
+dist/
+*.pfx
+*.p12

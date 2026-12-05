@@ -682,3 +682,12 @@ body {
     align-items: stretch;
   }
 }
+
+.gear { float: right; }
+.brand { color: var(--muted); }
+dialog { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); width: min(460px, 90vw); max-height: 85vh; padding: 24px; }
+dialog::backdrop { background: rgba(0,0,0,.65); }
+dialog label { display: flex; align-items: center; gap: 12px; margin: 16px 0; }
+dialog select, dialog button, #recent button { background: var(--surface-hover); color: var(--text); border: 1px solid var(--border-strong); border-radius: 6px; padding: 6px 10px; font: inherit; cursor: pointer; }
+dialog pre, #folder { white-space: pre-wrap; overflow-wrap: anywhere; }
+#recent ul { list-style: none; padding: 0; } #recent li { overflow-wrap: anywhere; margin: 8px 0; } #recent button { margin-left: 8px; }

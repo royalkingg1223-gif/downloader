@@ -1,14 +1,45 @@
-# Editor-Ready Media Downloader
+# Media Converter, by Scale One Lab
 
 Paste a link or drop a file, pick **MP4, MOV, MP3 or WAV**, and get a file that imports
 straight into **Premiere Pro** and **DaVinci Resolve**: no audio drift, no missing audio,
 no "unsupported codec", no laggy 8K timelines.
 
-It runs locally in your browser. It's built on existing tools, **yt-dlp** (downloading),
+It runs as a standalone desktop app on Windows and macOS (or locally in your browser from source). It's built on existing tools, **yt-dlp** (downloading),
 **FFmpeg** (converting) and **FFprobe** (inspecting), with a small FastAPI server and a
 one-page UI.
 
 ---
+
+## Download and install
+
+### [**Download for Windows 10/11 (64-bit)**](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.0/MediaConverter-2.0.0-win-x64-setup.exe)
+
+<sub>Portable ZIP (no installer): [MediaConverter-2.0.0-win-x64.zip](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.0/MediaConverter-2.0.0-win-x64.zip) (extract the entire ZIP before running `MediaConverter.exe`) · macOS DMGs & checksums: [GitHub Releases](https://github.com/royalkingg1223-gif/downloader/releases/tag/v2.0.0)</sub>
+
+Run the setup installer to install Media Converter per user without Python, FFmpeg, or administrator rights, then launch it from the Start Menu.
+
+> **Note:** Because the Windows installer is currently unsigned, Windows SmartScreen may show a *"Windows protected your PC"* prompt—click **More info** → **Run anyway** if you trust this release.
+
+![Media Converter main screen](docs/screenshots/windows-main.png)
+
+On macOS, choose the DMG matching Apple Silicon (`mac-arm64`) or Intel (`mac-x64`) from [GitHub Releases](https://github.com/royalkingg1223-gif/downloader/releases), open it, and drag **Media Converter** to Applications.
+
+In the desktop window, **Save** writes the validated output to your chosen location. **Show in folder** reveals it in Explorer or Finder. Settings contains format and quality defaults, the destination folder, YouTube cookie selection and the downloader update control. Updates take effect on restart. Recent conversions last for the current session. Settings, cookies and logs use per-user OS directories.
+
+### Build from source
+
+Use Python 3.13 in an activated virtual environment on the target OS.
+
+```sh
+python -m pip install -r requirements-desktop.txt
+python -m desktop.main
+python -m desktop.main --self-test
+python packaging/build.py
+```
+
+The pinned Windows desktop FFmpeg build specifies NVIDIA driver 522.25 or newer for NVENC. The runtime tests an actual encode before enabling GPU acceleration. The source launcher uses system FFmpeg and FFprobe. The build command fetches architecture-specific FFmpeg, FFprobe and Deno, verifies their pinned SHA-256 digests and builds the windowed app under `dist/`. On Windows run `dist/MediaConverter/MediaConverter.exe --self-test`. On macOS run `"dist/Media Converter.app/Contents/MacOS/MediaConverter" --self-test`. The smoke test generates a two-second clip, submits it through the local API, checks the validated download and returns a process exit code.
+
+Install Inno Setup 6 to compile `packaging/windows/installer.iss`, supplying `/DAppVersion=<version from app/__init__.py>`. On macOS use `bash packaging/macos/package.sh dist/MediaConverter.dmg`. Manual Actions runs produce artifacts. Version tags matching the application version produce a draft release after all three native builds pass. Signing uses the certificate secrets listed in the workflow. Unsigned builds may trigger SmartScreen or Gatekeeper. Web mode starts with `python run.py` as described below.
 
 ## Why this exists
 
@@ -100,7 +131,7 @@ Then follow the same steps as macOS.
    | Format | What you get | Use it when |
    |---|---|---|
    | **MP4** | H.264 + AAC 48 kHz, constant frame rate | Default. Works everywhere. |
-   | **MOV** | ProRes 422 + 24-bit PCM | Heavy editing or colour work. Large: ~60 GB/hour at 1080p. |
+   | **MOV** | ProRes 422 + 24-bit PCM | Heavy editing or colour work. Large: ~60 GB/hour at 1080p. Won't play in Windows Media Player/Photos (no ProRes decoder); use Premiere, Resolve, VLC or QuickTime. |
    | **MP3** | 320 kbps, 48 kHz | Music or voice-over |
    | **WAV** | 24-bit PCM, 48 kHz | Audio editing, best quality |
 
