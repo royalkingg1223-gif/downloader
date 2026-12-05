@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-import subprocess
+from app import proc as child_process
+import os
+from app import __version__
+from app.security import DesktopGuard
 from contextlib import asynccontextmanager
 
 import yt_dlp.version
@@ -27,7 +30,7 @@ def _probe_tool_version(binary_path: str | None) -> str | None:
     if not binary_path:
         return None
     try:
-        proc = subprocess.run(
+        proc = child_process.run(
             [binary_path, "-version"],
             capture_output=True,
             text=True,
@@ -62,6 +65,9 @@ def create_app() -> FastAPI:
         telemetry={"tracing": False, "metrics": False, "logs": False},
     )
 
+    if os.getenv("DESKTOP_MODE") == "1":
+        app_instance.add_middleware(DesktopGuard, host=os.environ["DESKTOP_HOST"], token=os.environ["DESKTOP_TOKEN"])
+
     @app_instance.get("/api/health")
     def health() -> JSONResponse:
         ffmpeg_ver = _probe_tool_version(settings.ffmpeg_path)
@@ -78,6 +84,7 @@ def create_app() -> FastAPI:
         ]
         enc = manager.encoders.get() if ffmpeg_ver else None
         payload = {
+            "version": __version__,
             "ffmpeg": ffmpeg_ver,
             "ffprobe": ffprobe_ver,
             "ytdlp": ytdlp_ver,

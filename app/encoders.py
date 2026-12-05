@@ -8,6 +8,7 @@ the result is cached for the process lifetime.
 from __future__ import annotations
 
 import logging
+from app import proc as child_process
 import subprocess
 import threading
 from dataclasses import dataclass, field
@@ -106,7 +107,7 @@ def _probe_encoder(ffmpeg: str, enc: VideoEncoder) -> tuple[bool, str]:
         "-f", "null", "-",
     ]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=20, check=False)
+        proc = child_process.run(cmd, capture_output=True, text=True, timeout=20, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return False, str(exc)
     return proc.returncode == 0, (proc.stderr or "").strip()
