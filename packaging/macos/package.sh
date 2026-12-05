@@ -2,7 +2,14 @@
 set -euo pipefail
 app="dist/Media Converter.app"
 stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
+mount_dev=""
+cleanup() {
+  if [[ -n "$mount_dev" ]]; then
+    hdiutil detach "$mount_dev" -force >/dev/null 2>&1 || true
+  fi
+  rm -rf "$stage"
+}
+trap cleanup EXIT
 if [[ -n "${MACOS_CERT_P12:-}" ]]; then
   cert="$stage/cert.p12"
   keychain="$stage/build.keychain-db"
@@ -34,31 +41,41 @@ ln -s /Applications "$stage/volume/Applications"
 mkdir "$stage/volume/.background"
 swift packaging/macos/background.swift "$stage/volume/.background/scale-one.png"
 volume="Media Converter by Scale One Lab"
-hdiutil create -format UDRW -volname "$volume" -srcfolder "$stage/volume" "$stage/layout.dmg"
-hdiutil attach -nobrowse -mountpoint "$stage/mount" "$stage/layout.dmg"
-osascript - "$volume" <<'APPLE'
+hdiutil create -fs HFS+ -format UDRW -volname "$volume" -srcfolder "$stage/volume" "$stage/layout.dmg"
+attach_out=$(hdiutil attach -readwrite -noverify -noautoopen "$stage/layout.dmg")
+mount_dev=$(printf '%s\n' "$attach_out" | awk '/^\/dev\//{print $1; exit}')
+mount_point=$(printf '%s\n' "$attach_out" | awk -F'\t' '/\/Volumes\//{sub(/^[[:space:]]+|[[:space:]]+$/, "", $NF); print $NF; exit}')
+vol_name=${mount_point##*/}
+if [[ -n "$vol_name" && -d "$mount_point" ]]; then
+  osascript - "$vol_name" <<'APPLE' || echo "Finder DMG layout skipped (headless runner)"
 on run argv
-  tell application "Finder"
-    tell disk (item 1 of argv)
-      open
-      set current view of container window to icon view
-      set toolbar visible of container window to false
-      set statusbar visible of container window to false
-      set bounds of container window to {200, 200, 800, 560}
-      set options to icon view options of container window
-      set arrangement of options to not arranged
-      set icon size of options to 96
-      set background picture of options to file ".background:scale-one.png"
-      set position of item "Media Converter.app" to {155, 125}
-      set position of item "Applications" to {445, 125}
-      update without registering applications
-      delay 1
-      close
+  with timeout of 15 seconds
+    tell application "Finder"
+      tell disk (item 1 of argv)
+        open
+        set current view of container window to icon view
+        set toolbar visible of container window to false
+        set statusbar visible of container window to false
+        set bounds of container window to {200, 200, 800, 560}
+        set options to icon view options of container window
+        set arrangement of options to not arranged
+        set icon size of options to 96
+        set background picture of options to file ".background:scale-one.png"
+        set position of item "Media Converter.app" to {155, 125}
+        set position of item "Applications" to {445, 125}
+        update without registering applications
+        delay 1
+        close
+      end tell
     end tell
-  end tell
+  end timeout
 end run
 APPLE
-hdiutil detach "$stage/mount"
+fi
+sync
+hdiutil detach "$mount_dev" || { sleep 2; hdiutil detach "$mount_dev" -force; }
+mount_dev=""
+rm -f "$1"
 hdiutil convert "$stage/layout.dmg" -format UDZO -o "$1"
 if [[ -n "${MACOS_CERT_P12:-}" ]]; then
   sign "$1"
