@@ -10,6 +10,15 @@ MP4 / MOV / MP3 / WAV, and download a file that imports cleanly into Premiere Pr
 1. `docs/ANTIGRAVITY_PROMPT.md`: full build spec (API, ffmpeg presets, UI, tests, definition of done)
 2. `docs/superpowers/specs/2026-12-05-media-downloader-design.md`: design and reasoning
 
+## Skills (in `.agents/skills/`, load the ones that match your task)
+- `$senior-workflow`: every task (plan, tests first, evidence before "done")
+- `$editor-safe-media`: anything touching FFmpeg / yt-dlp / presets / validation
+- `$desktop-packaging`: desktop app, PyInstaller, bundled binaries, local-server hardening
+- `$scale-one-ui`: any UI change, branding ("by Scale One Lab")
+- `$release-engineering`: versions, CI, installers, signing, releases
+
+Current build prompt: `docs/prompts/DESKTOP_APP_V2.md`.
+
 ## Stack (do not change without asking)
 Python 3.13 · FastAPI · Uvicorn · vanilla HTML/CSS/JS · FFmpeg/FFprobe · yt-dlp (Python library) · pytest
 
