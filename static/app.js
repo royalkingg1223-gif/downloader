@@ -1,6 +1,15 @@
 "use strict";
 
 (() => {
+  const token = new URLSearchParams(location.hash.slice(1)).get("desktop");
+  if (token) history.replaceState(null, "", location.pathname);
+  const api = () => window.pywebview?.api;
+  const $ = id => document.getElementById(id);
+  const request = (url, options = {}) => fetch(url, {...options,
+    headers: token ? {"X-Desktop-Token": token} : {}});
+  const recent = [];
+  let health = {};
+  let defaults = {};
   const STAGES = ["downloading", "inspecting", "converting", "validating"];
   const POLL_INTERVAL_MS = 750;
 
@@ -349,6 +358,12 @@
       checksList.appendChild(li);
     }
 
+    downloadLink.dataset.job = jobId;
+    delete downloadLink.dataset.saved;
+    recent.unshift({id: jobId, name: r.filename});
+    recent.splice(10);
+    renderRecent();
+    downloadLink.textContent = token ? "Save" : "Download";
     downloadLink.href = `/api/jobs/${encodeURIComponent(jobId)}/download`;
     downloadLink.setAttribute("download", r.filename || "");
     showView("done");
@@ -362,7 +377,7 @@
 
   async function pollJob(jobId) {
     try {
-      const resp = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+      const resp = await request(`/api/jobs/${encodeURIComponent(jobId)}`);
       if (!resp.ok) {
         throw new Error("Could not read job status.");
       }
@@ -395,8 +410,10 @@
 
   async function checkHealth() {
     try {
-      const resp = await fetch("/api/health");
+      const resp = await request("/api/health");
       const data = await resp.json();
+      health = data;
+      $("version").textContent = data.version ? "v" + data.version : "";
       if (resp.ok) {
         healthBanner.classList.add("hidden");
         cookieHint.classList.toggle("hidden", data.youtube_cookies !== "none");
@@ -443,16 +460,21 @@
   });
   urlInput.addEventListener("input", updateConvertButton);
 
+  async function browse() {
+    if (!token) return fileInput.click();
+    const picked = await api().pick_file();
+    if (picked) setSelectedFile(picked);
+  }
   // Drop zone & file selection
   dropZone.addEventListener("click", (e) => {
     if (e.target === clearFileBtn) return;
-    fileInput.click();
+    browse();
   });
   dropZone.addEventListener("keydown", (e) => {
     if (e.target === clearFileBtn) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      fileInput.click();
+      browse();
     }
   });
   dropZone.addEventListener("dragenter", (e) => {
@@ -526,7 +548,12 @@
     });
 
     try {
-      const resp = await fetch("/api/jobs", {
+      if (activeTab === "upload" && selectedFile?.native) {
+        currentJobId = await api().submit_file(selectedFormat, selectedQuality);
+        pollJob(currentJobId);
+        return;
+      }
+      const resp = await request("/api/jobs", {
         method: "POST",
         body: formData,
       });
@@ -567,7 +594,7 @@
     cancelBtn.disabled = true;
     progressStats.textContent = "Cancelling…";
     try {
-      await fetch(`/api/jobs/${encodeURIComponent(currentJobId)}/cancel`, { method: "POST" });
+      await request(`/api/jobs/${encodeURIComponent(currentJobId)}/cancel`, { method: "POST" });
     } catch {
       cancelBtn.disabled = false;
     }
@@ -587,6 +614,99 @@
     updateConvertButton();
   });
 
+  function renderRecent() {
+    const section = $("recent");
+    const list = section.querySelector("ul");
+    section.hidden = recent.length === 0;
+    list.replaceChildren();
+    recent.forEach(item => {
+      const li = document.createElement("li");
+      li.append(document.createTextNode(item.name));
+      if (item.path) {
+        const reveal = document.createElement("button");
+        reveal.textContent = "Show in folder";
+        reveal.onclick = () => api().reveal(item.path);
+        li.append(reveal);
+      }
+      const remove = document.createElement("button");
+      remove.textContent = "Remove";
+      remove.onclick = () => { recent.splice(recent.indexOf(item), 1); renderRecent(); };
+      li.append(remove);
+      list.append(li);
+    });
+  }
+
+  downloadLink.addEventListener("click", async event => {
+    if (!token) return;
+    event.preventDefault();
+    try {
+      const id = downloadLink.dataset.job;
+      if (downloadLink.dataset.saved) return await api().reveal(downloadLink.dataset.saved);
+      const path = await api().save_output(id);
+      if (path) {
+        const entry = recent.find(item => item.id === id);
+        if (entry) entry.path = path;
+        downloadLink.dataset.saved = path;
+        downloadLink.textContent = "Saved · Show in folder";
+        renderRecent();
+      }
+    } catch (error) { renderError(error.message); }
+  });
+
+  for (const f of ["mp4","mov","mp3","wav"]) $("pref-format").add(new Option(f.toUpperCase(), f));
+  for (const [value, name] of Object.entries({auto:"Automatic",720:"720p",1080:"1080p",1440:"1440p",2160:"4K",source:"Original"}))
+    $("pref-quality").add(new Option(name, value));
+
+  async function readDefaults() {
+    defaults = token ? await api().app_info() : JSON.parse(localStorage.getItem("defaults") || "{}");
+    $("pref-format").value = defaults.format || "mp4";
+    $("pref-quality").value = defaults.quality || "auto";
+    $("ask").checked = defaults.ask ?? true;
+    setSelectedFormat($("pref-format").value);
+    qualityTouched = $("pref-quality").value !== "auto";
+    setQuality(qualityTouched ? defaults.quality : activeTab === "link" ? "1080" : "source");
+  }
+  if (token && !api()) window.addEventListener("pywebviewready", readDefaults, {once:true});
+  else readDefaults();
+  for (const id of ["pref-format","pref-quality","ask"]) $(id).onchange = async () => {
+    const fmt = $("pref-format").value, quality = $("pref-quality").value;
+    if (token) await api().save_settings(fmt, quality, $("ask").checked);
+    else localStorage.setItem("defaults", JSON.stringify({format:fmt, quality}));
+    await readDefaults();
+  };
+  $("settings-open").onclick = async () => {
+    if (token) {
+      const info = await api().app_info();
+      $("native-settings").hidden = false;
+      $("folder").textContent = info.folder;
+      $("cookie-status").textContent = info.cookies ? "File selected" : "No file selected";
+      $("dl-version").textContent = info.ytdlp;
+      $("encoder").textContent = [info.encoder,info.encoder_hint].filter(Boolean).join(" · ");
+    }
+    $("settings").showModal();
+  };
+  $("folder").onclick = async () => { $("folder").textContent = await api().pick_folder(); };
+  for (const id of ["pick-cookie","clear-cookie"]) $(id).onclick = async () => {
+    const selected = await api().cookies(id === "clear-cookie");
+    $("cookie-status").textContent = selected ? "File selected" : "No file selected";
+  };
+  $("logs").onclick = () => api().open_logs();
+  $("update").onclick = async () => {
+    $("update").disabled = true;
+    try { $("settings-status").textContent = await api().update_now(); }
+    finally { $("update").disabled = false; }
+  };
+  $("about-open").onclick = () => {
+    $("about-info").textContent = ["Version " + health.version, "yt-dlp " + health.ytdlp, health.ffmpeg, health.ffprobe].join("\n");
+    $("about").showModal();
+  };
+  for (const name of ["FFmpeg","Deno","pywebview","FastAPI","Starlette","yt-dlp","Inter","JetBrains-Mono"]) {
+    const details = document.createElement("details"), summary = document.createElement("summary"), pre = document.createElement("pre");
+    summary.textContent = name;
+    details.append(summary, pre);
+    details.ontoggle = async () => { if (details.open) pre.textContent = await (await fetch("/static/licenses/" + name + ".txt")).text(); };
+    $("license-list").append(details);
+  }
   checkHealth();
   setQuality(selectedQuality);
   updateConvertButton();
