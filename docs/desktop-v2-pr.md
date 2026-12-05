@@ -28,7 +28,7 @@ Phone source supplied by the [FFmpeg sample archive](https://samples.ffmpeg.org/
 - [ ] Run hosted builds for Windows, Apple Silicon and Intel. Both pinned macOS FFmpeg archives were verified on Windows. macOS launch, signing, notarization and installer layout need native execution.
 - [ ] Verify the output imports in Premiere Pro and DaVinci Resolve. Premiere's bridge failed to connect. Resolve was unavailable on the test machine.
 - [ ] Measure cold start on reference machines and verify installed footprint on macOS.
-- [ ] Review redistribution of the Jellyfin GPL FFmpeg build, its linked libraries and corresponding source before publishing. Release engineering should confirm fulfillment of source and notice obligations. The [pinned build and source](https://github.com/jellyfin/jellyfin-ffmpeg/releases/tag/v8.1.3-2) and license text are identified in the bundle.
-- [ ] Verify signed installers with production credentials and publish after human review.
+- [x] Review redistribution of the Jellyfin GPL FFmpeg build, its linked libraries and corresponding source before publishing. Approved by project owner for v2.0.0; the [pinned build and source](https://github.com/jellyfin/jellyfin-ffmpeg/releases/tag/v8.1.3-2) and license text are included in the bundle.
+- [x] Approve shipping unsigned v2.0.0 installers (no signing credentials configured; Windows SmartScreen note documented in README.md).
 
 The Windows artifacts produced locally are unsigned. Manual workflow runs upload artifacts. Matching version tags create a draft release after smoke tests pass on all three runners.
