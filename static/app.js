@@ -1,8 +1,12 @@
 "use strict";
 
 (() => {
-  const token = new URLSearchParams(location.hash.slice(1)).get("desktop");
-  if (token) history.replaceState(null, "", location.pathname);
+  const launchToken = new URLSearchParams(location.hash.slice(1)).get("desktop");
+  if (launchToken) {
+    sessionStorage.setItem("desktop-session", launchToken);
+    history.replaceState(null, "", location.pathname);
+  }
+  const token = launchToken || sessionStorage.getItem("desktop-session");
   const api = () => window.pywebview?.api;
   const $ = id => document.getElementById(id);
   const request = (url, options = {}) => fetch(url, {...options,

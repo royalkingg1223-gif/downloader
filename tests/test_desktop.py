@@ -19,7 +19,8 @@ def test_child_process():
     assert proc.run([sys.executable, "-c", "print(17)"], capture_output=True).stdout.strip() == b"17"
 
 
-def test_desktop_access(monkeypatch):
+def test_desktop_access(monkeypatch, tmp_path):
+    monkeypatch.setenv("WORK_DIR", str(tmp_path))
     monkeypatch.setenv("DESKTOP_MODE", "1")
     monkeypatch.setenv("DESKTOP_HOST", "127.0.0.1:1234")
     monkeypatch.setenv("DESKTOP_TOKEN", "example")

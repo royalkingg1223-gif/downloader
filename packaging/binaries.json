@@ -1,0 +1,53 @@
+{
+  "mac-arm64": [
+    {
+      "url": "https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v8.1.3-2/jellyfin-ffmpeg_8.1.3-2_portable_macarm64-gpl.tar.xz",
+      "sha256": "d898cc819e7c4e9219d6410ddbdaada0838f14bec6ff89e283639915394cb43f",
+      "tools": [
+        "ffmpeg",
+        "ffprobe"
+      ]
+    },
+    {
+      "url": "https://github.com/denoland/deno/releases/download/v2.9.8/deno-aarch64-apple-darwin.zip",
+      "sha256": "9f0bf660393da2eaff044cdc7444cb08c73f235849b61d224d825a194ce7c98e",
+      "tools": [
+        "deno"
+      ]
+    }
+  ],
+  "mac-x64": [
+    {
+      "url": "https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v8.1.3-2/jellyfin-ffmpeg_8.1.3-2_portable_mac64-gpl.tar.xz",
+      "sha256": "d394180f1155f84857544a48a99869f5741ccc50c5a1f73d2797429a2b326448",
+      "tools": [
+        "ffmpeg",
+        "ffprobe"
+      ]
+    },
+    {
+      "url": "https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-apple-darwin.zip",
+      "sha256": "4b2f5edd2639b7470f034238b321d7002d8dfb4726d8558f52c17afac370eb2c",
+      "tools": [
+        "deno"
+      ]
+    }
+  ],
+  "win-x64": [
+    {
+      "url": "https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v8.1.3-2/jellyfin-ffmpeg_8.1.3-2_portable_win64-clang-gpl.zip",
+      "sha256": "b65dd5011a80b5abec08bd559489cf188217238c8e38b5bf553504c974f5694d",
+      "tools": [
+        "ffmpeg",
+        "ffprobe"
+      ]
+    },
+    {
+      "url": "https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-pc-windows-msvc.zip",
+      "sha256": "cba84b26e0df5ae7f74fc66b86a95b866872a86292ebd84fa1e959927edd93bf",
+      "tools": [
+        "deno"
+      ]
+    }
+  ]
+}
