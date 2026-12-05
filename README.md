@@ -4,7 +4,7 @@ Paste a link or drop a file, pick **MP4, MOV, MP3 or WAV**, and get a file that 
 straight into **Premiere Pro** and **DaVinci Resolve**: no audio drift, no missing audio,
 no "unsupported codec", no laggy 8K timelines.
 
-It runs locally in your browser. It's built on existing tools, **yt-dlp** (downloading),
+It runs as a standalone desktop app on Windows and macOS (or locally in your browser from source). It's built on existing tools, **yt-dlp** (downloading),
 **FFmpeg** (converting) and **FFprobe** (inspecting), with a small FastAPI server and a
 one-page UI.
 
@@ -12,7 +12,17 @@ one-page UI.
 
 ## Download and install
 
-Windows 10/11 x64 uses the per-user setup executable. A portable ZIP contains the same application. Extract the entire ZIP before launching MediaConverter.exe. On macOS, choose the DMG matching Apple Silicon or Intel, open it and drag Media Converter to Applications. Download availability depends on the published [GitHub Releases](https://github.com/royalkingg1223-gif/downloader/releases).
+### [**Download for Windows 10/11 (64-bit)**](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.0/MediaConverter-2.0.0-win-x64-setup.exe)
+
+<sub>Portable ZIP (no installer): [MediaConverter-2.0.0-win-x64.zip](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.0/MediaConverter-2.0.0-win-x64.zip) (extract the entire ZIP before running `MediaConverter.exe`) · macOS DMGs & checksums: [GitHub Releases](https://github.com/royalkingg1223-gif/downloader/releases/tag/v2.0.0)</sub>
+
+Run the setup installer to install Media Converter per user without Python, FFmpeg, or administrator rights, then launch it from the Start Menu.
+
+> **Note:** Because the Windows installer is currently unsigned, Windows SmartScreen may show a *"Windows protected your PC"* prompt—click **More info** → **Run anyway** if you trust this release.
+
+![Media Converter main screen](docs/screenshots/windows-main.png)
+
+On macOS, choose the DMG matching Apple Silicon (`mac-arm64`) or Intel (`mac-x64`) from [GitHub Releases](https://github.com/royalkingg1223-gif/downloader/releases), open it, and drag **Media Converter** to Applications.
 
 In the desktop window, **Save** writes the validated output to your chosen location. **Show in folder** reveals it in Explorer or Finder. Settings contains format and quality defaults, the destination folder, YouTube cookie selection and the downloader update control. Updates take effect on restart. Recent conversions last for the current session. Settings, cookies and logs use per-user OS directories.
 
