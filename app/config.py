@@ -45,6 +45,9 @@ class Settings:
     @property
     def cookies_mode(self) -> str:
         """'file' | 'missing_file' | 'browser' | 'none' (for /api/health and error messages)."""
+        if (os.getenv("DESKTOP_MODE") == "1" and not os.getenv("YTDLP_COOKIES_FILE")
+                and self.cookies_file and not self.cookies_file.is_file()):
+            return "browser" if self.cookies_browser else "none"
         if self.cookies_file is not None:
             return "file" if self.cookies_file.is_file() else "missing_file"
         if self.cookies_browser:
