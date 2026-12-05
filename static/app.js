@@ -177,7 +177,7 @@
     let hint = QUALITY_HINTS[selectedQuality] || "";
     qualityHint.classList.remove("warn");
     if (selectedFormat === "mov") {
-      hint = "ProRes is always re-encoded and files are large: about 60 GB per hour at 1080p, about 4× that at 4K.";
+      hint = "ProRes is for editing in Premiere/Resolve (it won't play in Windows Media Player). Always re-encoded and large: about 60 GB per hour at 1080p, about 4× that at 4K.";
       qualityHint.classList.add("warn");
     }
     qualityHint.textContent = hint;
@@ -310,6 +310,13 @@
     else if (r.video_action === "encode" && r.encoder) how = `video re-encoded with ${r.encoder}`;
     else if (r.video_action === "none") how = "audio only";
     if (how) donePerf.appendChild(document.createTextNode(`${total ? " · " : ""}${how}`));
+    if (r.video_codec === "prores") {
+      donePerf.appendChild(document.createElement("br"));
+      donePerf.appendChild(document.createTextNode(
+        "ProRes is an editing format: it opens in Premiere Pro, DaVinci Resolve, VLC and QuickTime, " +
+        "but not in the Windows Media Player or Photos app. Choose MP4 for viewing or sharing."
+      ));
+    }
 
     fixesList.textContent = "";
     const fixes = r.fixes && r.fixes.length ? r.fixes : ["No re-encode needed"];

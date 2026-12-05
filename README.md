@@ -100,7 +100,7 @@ Then follow the same steps as macOS.
    | Format | What you get | Use it when |
    |---|---|---|
    | **MP4** | H.264 + AAC 48 kHz, constant frame rate | Default. Works everywhere. |
-   | **MOV** | ProRes 422 + 24-bit PCM | Heavy editing or colour work. Large: ~60 GB/hour at 1080p. |
+   | **MOV** | ProRes 422 + 24-bit PCM | Heavy editing or colour work. Large: ~60 GB/hour at 1080p. Won't play in Windows Media Player/Photos (no ProRes decoder); use Premiere, Resolve, VLC or QuickTime. |
    | **MP3** | 320 kbps, 48 kHz | Music or voice-over |
    | **WAV** | 24-bit PCM, 48 kHz | Audio editing, best quality |
 
