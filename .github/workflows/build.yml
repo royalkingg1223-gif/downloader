@@ -12,7 +12,7 @@ jobs:
       matrix:
         include:
           - {runner: windows-latest, target: win-x64}
-          - {runner: macos-26, target: mac-arm64}
+          - {runner: xcode-27, target: mac-arm64}
           - {runner: macos-15-intel, target: mac-x64}
     runs-on: ${{ matrix.runner }}
     steps:
