@@ -92,9 +92,9 @@ class Bridge:
         if path.stat().st_size > self._jobs._settings.max_upload_bytes:
             raise ValueError("File exceeds the upload limit")
         jid, folder = self._jobs.create_job_dir()
-        source = folder / ("source" + path.suffix)
-        shutil.copyfile(path, source)
-        self._jobs.submit_upload_job(jid, folder, fmt, source, sanitize_title(path.stem), quality)
+        self._jobs.submit_upload_job(
+            jid, folder, fmt, path, sanitize_title(path.stem), quality, source_is_temporary=False
+        )
         return jid
 
     def save_output(self, job_id):

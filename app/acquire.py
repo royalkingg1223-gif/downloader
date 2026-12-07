@@ -324,21 +324,25 @@ async def save_upload(upload_file: UploadFile, job_dir: Path, max_bytes: int) ->
         safe_ext = ".bin"
 
     target = job_dir / f"source{safe_ext}"
-    total_bytes = 0
-    try:
+
+    def _copy_upload() -> None:
+        total_bytes = 0
         with target.open("wb") as out:
-            while True:
-                chunk = await upload_file.read(CHUNK_SIZE)
-                if not chunk:
-                    break
+            while chunk := upload_file.file.read(CHUNK_SIZE):
                 total_bytes += len(chunk)
                 if total_bytes > max_bytes:
                     raise UploadTooLargeError(
                         f"File exceeds the {max_bytes // (1024 * 1024)} MB upload limit."
                     )
-                # Write off the event loop: multi-GB uploads must not freeze other requests.
-                await run_in_threadpool(out.write, chunk)
-    except UploadTooLargeError:
+                out.write(chunk)
+        if total_bytes == 0:
+            raise AcquireError("Uploaded file is empty.")
+
+    try:
+        # Multipart files are already spooled by Starlette. Copy them in one worker
+        # so large uploads do not require a thread-pool dispatch for every read and write.
+        await run_in_threadpool(_copy_upload)
+    except AcquireError:
         target.unlink(missing_ok=True)
         raise
     except Exception as exc:
@@ -346,10 +350,6 @@ async def save_upload(upload_file: UploadFile, job_dir: Path, max_bytes: int) ->
         raise AcquireError(f"Failed to read uploaded file: {exc}") from exc
     finally:
         await upload_file.close()
-
-    if total_bytes == 0:
-        target.unlink(missing_ok=True)
-        raise AcquireError("Uploaded file is empty.")
 
     title = Path(raw_name).stem or "upload"
     return AcquiredMedia(source_path=target, title=title)

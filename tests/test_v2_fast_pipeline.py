@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
+import tempfile
 import threading
 import time
 from pathlib import Path
 
 import pytest
+from fastapi import UploadFile
 from fastapi.testclient import TestClient
 
+from app import acquire
 from app.acquire import (
     cookies_allowed_for,
     RATE_LIMIT_MESSAGE,
@@ -20,7 +24,7 @@ from app.acquire import (
 from app.config import load_settings
 from app.convert import ConvertCancelled, convert_media
 from app.encoders import LIBX264, NVENC, _hint_from_failure, detect_encoder
-from app.jobs import estimate_output_bytes
+from app.jobs import JobManager, estimate_output_bytes
 from app.main import create_app
 from app.presets import PresetError, build_plan, parse_quality, target_size
 from app.probe import MediaInfo, probe_file
@@ -130,6 +134,31 @@ def test_detect_encoder_auto_returns_a_working_encoder(ffmpeg_bin: str):
     assert status.encoder.name in {"libx264", "h264_nvenc", "h264_qsv", "h264_amf", "h264_videotoolbox"}
 
 
+@pytest.mark.parametrize("fmt", ["mp4", "mov", "mp3", "wav"])
+def test_media_jobs_that_do_not_encode_h264_skip_encoder_detection(
+    fmt, test_clips, tmp_path, monkeypatch,
+):
+    monkeypatch.setenv("WORK_DIR", str(tmp_path / "work"))
+    manager = JobManager(load_settings())
+    jid, folder = manager.create_job_dir()
+    source = folder / "source.mp4"
+    source.write_bytes(test_clips["ready.mp4"].read_bytes())
+
+    def fail_encoder_lookup():
+        raise AssertionError("This conversion does not need an H.264 encoder")
+
+    monkeypatch.setattr(manager.encoders, "get", fail_encoder_lookup)
+    try:
+        manager.submit_upload_job(jid, folder, fmt, source, "clip")
+    finally:
+        manager._executor.shutdown(wait=True)
+
+    state = manager.get_job_snapshot(jid)
+    assert state["status"] == "done", state
+    assert state["report"]["checks_passed"] == state["report"]["checks_total"] == 8
+    assert not source.exists()
+
+
 def test_nvidia_driver_hint():
     assert "NVIDIA driver" in _hint_from_failure(
         "Driver does not support the required nvenc API version. Required: 13.1 Found: 13.0"
@@ -142,6 +171,39 @@ def test_nvidia_driver_hint():
 def test_audio_formats_download_audio_only():
     fmt, _ = select_formats("mp3", 1080)
     assert fmt == "ba/b"
+
+
+def test_save_upload_copies_spooled_file_in_one_worker(tmp_path, monkeypatch):
+    contents = b"x" * (2 * acquire.CHUNK_SIZE + 1)
+    calls = []
+    run_in_threadpool = acquire.run_in_threadpool
+
+    async def capture_dispatch(func, *args):
+        calls.append(func)
+        return await run_in_threadpool(func, *args)
+
+    monkeypatch.setattr(acquire, "run_in_threadpool", capture_dispatch)
+    with tempfile.SpooledTemporaryFile(max_size=1, dir=tmp_path) as source:
+        source.write(contents)
+        source.seek(0)
+        upload = UploadFile(source, filename="example.mp4")
+        acquired = asyncio.run(acquire.save_upload(upload, tmp_path, len(contents)))
+        assert source.closed
+
+    assert acquired.source_path.read_bytes() == contents
+    assert len(calls) == 1
+
+
+def test_save_upload_bounds_stream_when_size_is_unknown(tmp_path):
+    with tempfile.SpooledTemporaryFile(max_size=1, dir=tmp_path) as source:
+        source.write(b"abcd")
+        source.seek(0)
+        upload = UploadFile(source, filename="example.mp4")
+        with pytest.raises(acquire.UploadTooLargeError):
+            asyncio.run(acquire.save_upload(upload, tmp_path, 3))
+        assert source.closed
+
+    assert not (tmp_path / "source.mp4").exists()
 
 
 def test_video_formats_prefer_capped_res_then_h264():

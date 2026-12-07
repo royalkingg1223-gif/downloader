@@ -16,7 +16,7 @@ from typing import Literal
 from app.acquire import AcquireCancelled, AcquireError, download_url, sanitize_title
 from app.config import Settings
 from app.convert import ConvertCancelled, ConvertError, convert_media
-from app.encoders import EncoderCache
+from app.encoders import LIBX264, EncoderCache
 from app.presets import QUALITY_LIMITS, Plan, PresetError, build_plan, parse_quality
 from app.probe import MediaInfo, ProbeError, parse_rate, probe_file
 from app.validate import ValidationResult, validate_output
@@ -235,13 +235,16 @@ class JobManager:
 
     def submit_upload_job(
         self, job_id: str, job_dir: Path, fmt: str, source_path: Path, title: str,
-        quality: str = "source",
+        quality: str = "source", *, source_is_temporary: bool = True,
     ) -> Job:
         job = Job(id=job_id, output_format=fmt, job_dir=job_dir, quality=parse_quality(quality),
                   title=title, stage="inspecting")
         with self._lock:
             self._jobs[job_id] = job
-        self._executor.submit(self._run_job, job_id, url=None, source_path=source_path)
+        self._executor.submit(
+            self._run_job, job_id, url=None, source_path=source_path,
+            source_is_temporary=source_is_temporary,
+        )
         return job
 
     def cancel(self, job_id: str) -> bool:
@@ -306,7 +309,10 @@ class JobManager:
                 f"only {free / 1024**3:.1f} GB free. Free some space or pick a lower quality / MP4."
             )
 
-    def _run_job(self, job_id: str, url: str | None, source_path: Path | None) -> None:
+    def _run_job(
+        self, job_id: str, url: str | None, source_path: Path | None, *,
+        source_is_temporary: bool = True,
+    ) -> None:
         with self._lock:
             job = self._jobs.get(job_id)
             if job is None or job.status == "cancelled":
@@ -357,8 +363,11 @@ class JobManager:
             self._update(job_id, progress=100.0)
 
             # 3. Decide + Convert
-            encoder = self.encoders.get().encoder
-            plan = build_plan(info, fmt, quality=quality, encoder=encoder)
+            plan = build_plan(info, fmt, quality=quality)
+            if fmt == "mp4" and plan.video_action == "encode":
+                encoder = self.encoders.get().encoder
+                if encoder is not LIBX264:
+                    plan = build_plan(info, fmt, quality=quality, encoder=encoder)
             self._check_disk(job_dir, estimate_output_bytes(plan, info, src_path.stat().st_size))
 
             safe_stem = sanitize_title(title)
@@ -417,8 +426,8 @@ class JobManager:
                 )
                 return
 
-            # The source is no longer needed; free the disk (matters for hour-long videos).
-            if src_path.resolve() != output_path.resolve():
+            # Release scratch space after validation.
+            if source_is_temporary and src_path.resolve() != output_path.resolve():
                 src_path.unlink(missing_ok=True)
 
             with self._lock:
