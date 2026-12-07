@@ -12,11 +12,13 @@ jobs:
       matrix:
         include:
           - {runner: windows-latest, target: win-x64}
-          - {runner: macos-15, target: mac-arm64}
+          - {runner: macos-26, target: mac-arm64}
           - {runner: macos-15-intel, target: mac-x64}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 035e754999b3f8a7f1508f62433045313cd832c5
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
