@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.1 · 2026-12-07
+
+- The desktop file picker starts conversions directly from the selected file, saving one full-file copy before progress appears.
+- Browser uploads save the received file in a single worker, reducing the delay before conversion starts.
+- Audio exports, ProRes exports and MP4 jobs that can copy the video can proceed while hardware H.264 detection runs.
+- The install guide links directly to the Apple Silicon and Intel Mac installers.
+
 ## 2.0.0 · 2026-12-05
 
 ### Added
