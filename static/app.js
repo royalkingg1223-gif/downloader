@@ -417,7 +417,11 @@
     $("save-folder").title = defaults.folder || "";
   }
 
+  let saving = false;
   async function saveOutput(id, choose = false) {
+    if (saving) return;  // auto-save and a click must not write two copies
+    saving = true;
+    downloadLink.setAttribute("aria-disabled", "true");
     try {
       const path = await api().save_output(id, choose);
       if (!path) return;  // Save dialog cancelled
@@ -439,6 +443,9 @@
       savedTo.hidden = false;
       downloadLink.textContent = "Save as…";
       downloadLink.dataset.choose = "1";
+    } finally {
+      saving = false;
+      downloadLink.removeAttribute("aria-disabled");
     }
   }
 
