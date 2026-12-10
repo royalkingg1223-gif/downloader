@@ -65,6 +65,7 @@
   const progressStats = document.getElementById("progress-stats");
   const cancelBtn = document.getElementById("cancel-btn");
   const donePerf = document.getElementById("done-perf");
+  const savedTo = document.getElementById("saved-to");
   const errorTitle = document.getElementById("error-title");
 
   const QUALITY_HINTS = {
@@ -323,6 +324,28 @@
     else if (r.video_action === "encode" && r.encoder) how = `video re-encoded with ${r.encoder}`;
     else if (r.video_action === "none") how = "audio only";
     if (how) donePerf.appendChild(document.createTextNode(`${total ? " · " : ""}${how}`));
+    // Where the time went: download vs convert, so a slow run can be told apart.
+    const t = r.timings || {};
+    const dl = r.download || {};
+    const split = [];
+    if (t.download) {
+      split.push(`Downloaded in ${formatElapsed(t.download)}` +
+        (dl.mb_per_s ? ` (${dl.megabytes} MB at ${dl.mb_per_s} MB/s)` : ""));
+    }
+    const work = (t.convert || 0) + (t.validate || 0);
+    if (work) split.push(`converted and checked in ${formatElapsed(work)}`);
+    if (split.length) {
+      donePerf.appendChild(document.createElement("br"));
+      donePerf.appendChild(document.createTextNode(split.join(" · ")));
+    }
+    if (dl.js_challenge_failed) {
+      donePerf.appendChild(document.createElement("br"));
+      const warn = document.createElement("span");
+      warn.className = "perf-warn";
+      warn.textContent = "YouTube's speed check couldn't be solved, so this download was slowed down. " +
+        "Update the app or send us the log (Settings → Open logs folder).";
+      donePerf.appendChild(warn);
+    }
     if (r.video_codec === "prores") {
       donePerf.appendChild(document.createElement("br"));
       donePerf.appendChild(document.createTextNode(
@@ -364,13 +387,66 @@
 
     downloadLink.dataset.job = jobId;
     delete downloadLink.dataset.saved;
+    delete downloadLink.dataset.choose;
+    savedTo.hidden = true;
     recent.unshift({id: jobId, name: r.filename});
     recent.splice(10);
     renderRecent();
-    downloadLink.textContent = token ? "Save" : "Download";
+    downloadLink.textContent = token ? (defaults.ask ? "Save as…" : `Save to ${folderName()}`) : "Download";
     downloadLink.href = `/api/jobs/${encodeURIComponent(jobId)}/download`;
     downloadLink.setAttribute("download", r.filename || "");
     showView("done");
+    // Desktop: save straight into the chosen folder, no extra click (unless "ask" is on).
+    if (token && !defaults.ask) saveOutput(jobId);
+  }
+
+  function folderName() {
+    const folder = defaults.folder || "";
+    return folder.split(/[\\/]/).filter(Boolean).pop() || "folder";
+  }
+
+  function shortPath(path) {
+    const home = defaults.home || "";
+    return home && path.startsWith(home) ? "~" + path.slice(home.length) : path;
+  }
+
+  function showSaveRow() {
+    if (!token) return;
+    $("save-row").hidden = false;
+    $("save-folder").textContent = shortPath(defaults.folder || "");
+    $("save-folder").title = defaults.folder || "";
+  }
+
+  let saving = false;
+  async function saveOutput(id, choose = false) {
+    if (saving) return;  // auto-save and a click must not write two copies
+    saving = true;
+    downloadLink.setAttribute("aria-disabled", "true");
+    try {
+      const path = await api().save_output(id, choose);
+      if (!path) return;  // Save dialog cancelled
+      const entry = recent.find(item => item.id === id);
+      if (entry) entry.path = path;
+      downloadLink.dataset.saved = path;
+      delete downloadLink.dataset.choose;
+      downloadLink.textContent = `Show in ${defaults.file_manager || "folder"}`;
+      savedTo.classList.remove("warn");
+      savedTo.textContent = `Saved to ${shortPath(path)}`;
+      savedTo.title = path;
+      savedTo.hidden = false;
+      renderRecent();
+    } catch (error) {
+      // Keep the finished job on screen: the file is converted, only the copy failed.
+      savedTo.classList.add("warn");
+      savedTo.textContent = `Couldn't save to ${shortPath(defaults.folder || "")}: ${error.message || error}. ` +
+        `Click "Save as…" to pick another place.`;
+      savedTo.hidden = false;
+      downloadLink.textContent = "Save as…";
+      downloadLink.dataset.choose = "1";
+    } finally {
+      saving = false;
+      downloadLink.removeAttribute("aria-disabled");
+    }
   }
 
   function renderError(message, title = "Conversion failed") {
@@ -643,18 +719,16 @@
   downloadLink.addEventListener("click", async event => {
     if (!token) return;
     event.preventDefault();
-    try {
-      const id = downloadLink.dataset.job;
-      if (downloadLink.dataset.saved) return await api().reveal(downloadLink.dataset.saved);
-      const path = await api().save_output(id);
-      if (path) {
-        const entry = recent.find(item => item.id === id);
-        if (entry) entry.path = path;
-        downloadLink.dataset.saved = path;
-        downloadLink.textContent = "Saved · Show in folder";
-        renderRecent();
-      }
-    } catch (error) { renderError(error.message); }
+    if (downloadLink.dataset.saved) {
+      try { await api().reveal(downloadLink.dataset.saved); } catch (error) { renderError(error.message); }
+      return;
+    }
+    await saveOutput(downloadLink.dataset.job, downloadLink.dataset.choose === "1");
+  });
+
+  $("save-change").addEventListener("click", async () => {
+    defaults.folder = await api().pick_folder();
+    showSaveRow();
   });
 
   for (const f of ["mp4","mov","mp3","wav"]) $("pref-format").add(new Option(f.toUpperCase(), f));
@@ -665,7 +739,8 @@
     defaults = token ? await api().app_info() : JSON.parse(localStorage.getItem("defaults") || "{}");
     $("pref-format").value = defaults.format || "mp4";
     $("pref-quality").value = defaults.quality || "auto";
-    $("ask").checked = defaults.ask ?? true;
+    $("ask").checked = defaults.ask ?? false;
+    showSaveRow();
     setSelectedFormat($("pref-format").value);
     qualityTouched = $("pref-quality").value !== "auto";
     setQuality(qualityTouched ? defaults.quality : activeTab === "link" ? "1080" : "source");
@@ -689,7 +764,11 @@
     }
     $("settings").showModal();
   };
-  $("folder").onclick = async () => { $("folder").textContent = await api().pick_folder(); };
+  $("folder").onclick = async () => {
+    defaults.folder = await api().pick_folder();
+    $("folder").textContent = defaults.folder;
+    showSaveRow();
+  };
   for (const id of ["pick-cookie","clear-cookie"]) $(id).onclick = async () => {
     const selected = await api().cookies(id === "clear-cookie");
     $("cookie-status").textContent = selected ? "File selected" : "No file selected";

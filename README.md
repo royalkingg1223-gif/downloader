@@ -12,17 +12,32 @@ one-page UI.
 
 ## Download and install
 
-### [**Download for Windows 10/11 (64-bit)**](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.0/MediaConverter-2.0.0-win-x64-setup.exe)
+| Computer | Download |
+| --- | --- |
+| Any Mac (Apple Silicon or Intel) | [Download for Mac (.dmg)](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.3/MediaConverter-2.0.3-mac-x64.dmg) |
+| Windows 10 or 11, 64-bit | [Download the Windows installer (.exe)](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.3/MediaConverter-2.0.3-win-x64-setup.exe) |
 
-<sub>Portable ZIP (no installer): [MediaConverter-2.0.0-win-x64.zip](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.0/MediaConverter-2.0.0-win-x64.zip) (extract the entire ZIP before running `MediaConverter.exe`) · macOS DMGs & checksums: [GitHub Releases](https://github.com/royalkingg1223-gif/downloader/releases/tag/v2.0.0)</sub>
+### Install on Windows
 
 Run the setup installer to install Media Converter per user without Python, FFmpeg, or administrator rights, then launch it from the Start Menu.
 
+For the portable version, extract the entire [Windows ZIP](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.3/MediaConverter-2.0.3-win-x64.zip) before running `MediaConverter.exe`.
+
 > **Note:** Because the Windows installer is currently unsigned, Windows SmartScreen may show a *"Windows protected your PC"* prompt—click **More info** → **Run anyway** if you trust this release.
+
+### Install on macOS
+
+The Mac download runs on every Mac. On Apple Silicon (M1 and later), macOS may ask once to install Rosetta: click **Install**. A native Apple Silicon build is added to the [release page](https://github.com/royalkingg1223-gif/downloader/releases/tag/v2.0.3) as `mac-arm64` when it is available.
+
+Open the downloaded `.dmg`, drag **Media Converter** to **Applications**, then open it from there. The app includes FFmpeg and runs without a separate Python installation.
+
+> The macOS installers for this release are unsigned. If Gatekeeper displays an alert, see [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445).
+
+[Release notes and all downloads](https://github.com/royalkingg1223-gif/downloader/releases/tag/v2.0.3) · [SHA-256 checksums](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.3/SHA256SUMS.txt)
 
 ![Media Converter main screen](docs/screenshots/windows-main.png)
 
-On macOS, choose the DMG matching Apple Silicon (`mac-arm64`) or Intel (`mac-x64`) from [GitHub Releases](https://github.com/royalkingg1223-gif/downloader/releases), open it, and drag **Media Converter** to Applications.
+The desktop file picker reads the selected media in place. Keep the file and its drive available until conversion finishes.
 
 In the desktop window, **Save** writes the validated output to your chosen location. **Show in folder** reveals it in Explorer or Finder. Settings contains format and quality defaults, the destination folder, YouTube cookie selection and the downloader update control. Updates take effect on restart. Recent conversions last for the current session. Settings, cookies and logs use per-user OS directories.
 

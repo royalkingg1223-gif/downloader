@@ -223,6 +223,7 @@ body {
   justify-content: space-between;
   gap: 12px;
   text-align: left;
+  text-align: left;
 }
 
 .drop-file-meta {
@@ -285,6 +286,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  text-align: left;
   text-align: left;
   padding: 12px;
   background-color: var(--bg);
@@ -691,3 +693,47 @@ dialog label { display: flex; align-items: center; gap: 12px; margin: 16px 0; }
 dialog select, dialog button, #recent button { background: var(--surface-hover); color: var(--text); border: 1px solid var(--border-strong); border-radius: 6px; padding: 6px 10px; font: inherit; cursor: pointer; }
 dialog pre, #folder { white-space: pre-wrap; overflow-wrap: anywhere; }
 #recent ul { list-style: none; padding: 0; } #recent li { overflow-wrap: anywhere; margin: 8px 0; } #recent button { margin-left: 8px; }
+
+/* Desktop: where finished files go (visible, one click to change) */
+.save-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.save-row[hidden] {
+  display: none;
+}
+
+.save-row .section-label {
+  margin-bottom: 0;
+  flex-shrink: 0;
+}
+
+.save-folder {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+}
+
+.saved-to {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--success);
+  overflow-wrap: anywhere;
+}
+
+.saved-to.warn,
+.perf-warn {
+  color: #D29922;
+}

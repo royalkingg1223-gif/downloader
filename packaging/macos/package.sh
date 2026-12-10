@@ -10,6 +10,17 @@ cleanup() {
   rm -rf "$stage"
 }
 trap cleanup EXIT
+# hdiutil on CI runners fails at random with "Resource busy" (exit 16) while
+# Spotlight/XProtect scan a fresh image; a short wait and retry clears it.
+hdi() {
+  local try
+  for try in 1 2 3 4 5; do
+    hdiutil "$@" && return 0
+    echo "hdiutil $1 failed (attempt $try), retrying" >&2
+    sleep $((try * 3))
+  done
+  hdiutil "$@"
+}
 if [[ -n "${MACOS_CERT_P12:-}" ]]; then
   cert="$stage/cert.p12"
   keychain="$stage/build.keychain-db"
@@ -41,8 +52,8 @@ ln -s /Applications "$stage/volume/Applications"
 mkdir "$stage/volume/.background"
 swift packaging/macos/background.swift "$stage/volume/.background/scale-one.png"
 volume="Media Converter by Scale One Lab"
-hdiutil create -fs HFS+ -format UDRW -volname "$volume" -srcfolder "$stage/volume" "$stage/layout.dmg"
-attach_out=$(hdiutil attach -readwrite -noverify -noautoopen "$stage/layout.dmg")
+hdi create -ov -fs HFS+ -format UDRW -volname "$volume" -srcfolder "$stage/volume" "$stage/layout.dmg"
+attach_out=$(hdi attach -readwrite -noverify -noautoopen "$stage/layout.dmg")
 mount_dev=$(printf '%s\n' "$attach_out" | awk '/^\/dev\//{print $1; exit}')
 mount_point=$(printf '%s\n' "$attach_out" | awk -F'\t' '/\/Volumes\//{sub(/^[[:space:]]+|[[:space:]]+$/, "", $NF); print $NF; exit}')
 vol_name=${mount_point##*/}
@@ -73,10 +84,9 @@ end run
 APPLE
 fi
 sync
-hdiutil detach "$mount_dev" || { sleep 2; hdiutil detach "$mount_dev" -force; }
+hdi detach "$mount_dev" || hdiutil detach "$mount_dev" -force
 mount_dev=""
-rm -f "$1"
-hdiutil convert "$stage/layout.dmg" -format UDZO -o "$1"
+hdi convert "$stage/layout.dmg" -ov -format UDZO -o "$1"
 if [[ -n "${MACOS_CERT_P12:-}" ]]; then
   sign "$1"
   xcrun notarytool submit "$1" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait

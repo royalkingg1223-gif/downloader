@@ -34,6 +34,21 @@ class UploadTooLargeError(AcquireError):
 class AcquiredMedia:
     source_path: Path
     title: str
+    format_id: str | None = None      # yt-dlp format(s) picked, e.g. "137+140"
+    downloaded_bytes: int = 0
+    js_challenge_failed: bool = False  # YouTube throttles/hides formats when this happens
+
+
+JS_CHALLENGE_WARNINGS = (
+    "no supported javascript runtime",
+    "challenge solving failed",
+    "some formats may be missing",
+)
+
+
+def js_challenge_failed(warnings: list[str] | tuple[str, ...]) -> bool:
+    """True if yt-dlp could not solve YouTube's JavaScript challenge (slow, partial downloads)."""
+    return any(needle in w.lower() for w in warnings for needle in JS_CHALLENGE_WARNINGS)
 
 
 def validate_url(url: str) -> str:
@@ -311,7 +326,17 @@ def download_url(
     if on_progress is not None:
         on_progress(100.0)
 
-    return AcquiredMedia(source_path=downloaded_path, title=title)
+    challenge_failed = js_challenge_failed(ytdlp_logger.warnings)
+    if challenge_failed:
+        logger.warning("YouTube JavaScript challenge failed; download may be throttled (runtimes: %s)",
+                       settings.js_runtimes)
+    return AcquiredMedia(
+        source_path=downloaded_path,
+        title=title,
+        format_id=str(info.get("format_id") or "") or None,
+        downloaded_bytes=int(finished_bytes),
+        js_challenge_failed=challenge_failed,
+    )
 
 
 async def save_upload(upload_file: UploadFile, job_dir: Path, max_bytes: int) -> AcquiredMedia:
@@ -324,21 +349,25 @@ async def save_upload(upload_file: UploadFile, job_dir: Path, max_bytes: int) ->
         safe_ext = ".bin"
 
     target = job_dir / f"source{safe_ext}"
-    total_bytes = 0
-    try:
+
+    def _copy_upload() -> None:
+        total_bytes = 0
         with target.open("wb") as out:
-            while True:
-                chunk = await upload_file.read(CHUNK_SIZE)
-                if not chunk:
-                    break
+            while chunk := upload_file.file.read(CHUNK_SIZE):
                 total_bytes += len(chunk)
                 if total_bytes > max_bytes:
                     raise UploadTooLargeError(
                         f"File exceeds the {max_bytes // (1024 * 1024)} MB upload limit."
                     )
-                # Write off the event loop: multi-GB uploads must not freeze other requests.
-                await run_in_threadpool(out.write, chunk)
-    except UploadTooLargeError:
+                out.write(chunk)
+        if total_bytes == 0:
+            raise AcquireError("Uploaded file is empty.")
+
+    try:
+        # Multipart files are already spooled by Starlette. Copy them in one worker
+        # so large uploads do not require a thread-pool dispatch for every read and write.
+        await run_in_threadpool(_copy_upload)
+    except AcquireError:
         target.unlink(missing_ok=True)
         raise
     except Exception as exc:
@@ -346,10 +375,6 @@ async def save_upload(upload_file: UploadFile, job_dir: Path, max_bytes: int) ->
         raise AcquireError(f"Failed to read uploaded file: {exc}") from exc
     finally:
         await upload_file.close()
-
-    if total_bytes == 0:
-        target.unlink(missing_ok=True)
-        raise AcquireError("Uploaded file is empty.")
 
     title = Path(raw_name).stem or "upload"
     return AcquiredMedia(source_path=target, title=title)

@@ -2,6 +2,7 @@ import hashlib
 import io
 import json
 import sys
+import threading
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,7 +10,66 @@ from types import SimpleNamespace
 import pytest
 
 from app import ytdlp_update
+from app import jobs as job_module
+from app.config import load_settings
+from app.convert import ConvertCancelled
 from desktop import bridge, main
+
+
+@pytest.mark.parametrize("expected_status", ["done", "error", "cancelled"])
+def test_native_file_is_opened_in_place(monkeypatch, tmp_path, test_clips, expected_status):
+    work_dir = tmp_path / "work"
+    monkeypatch.setenv("WORK_DIR", str(work_dir))
+    monkeypatch.setenv("VIDEO_ENCODER", "libx264")
+    monkeypatch.setattr(bridge, "DIRS", SimpleNamespace(user_data_path=tmp_path))
+    original = tmp_path / "Camera footage.mp4"
+    original_contents = (b"invalid media" if expected_status == "error"
+                         else test_clips["ready.mp4"].read_bytes())
+    original.write_bytes(original_contents)
+    probed_paths = []
+    probe_file = job_module.probe_file
+
+    def record_probe(path, **kwargs):
+        probed_paths.append(path)
+        return probe_file(path, **kwargs)
+
+    monkeypatch.setattr(job_module, "probe_file", record_probe)
+    conversion_started = threading.Event()
+    if expected_status == "cancelled":
+        def wait_for_cancel(*, cancel_event, **kwargs):
+            conversion_started.set()
+            assert cancel_event.wait(10)
+            raise ConvertCancelled("Cancelled.")
+
+        monkeypatch.setattr(job_module, "convert_media", wait_for_cancel)
+
+    jobs = job_module.JobManager(load_settings())
+    api = bridge.Bridge(jobs, {})
+    monkeypatch.setattr(api, "_dialog", lambda kind: original)
+    try:
+        assert api.pick_file() == {"native": True, "name": original.name, "size": len(original_contents)}
+        job_id = api.submit_file("mp4", "source")
+        if expected_status == "cancelled":
+            assert conversion_started.wait(10)
+            assert jobs.cancel(job_id)
+    finally:
+        jobs._executor.shutdown(wait=True)
+
+    state = jobs.get_job_snapshot(job_id)
+    assert state["status"] == expected_status, state
+    assert state["quality"] == "source"
+    assert probed_paths == [original]
+    assert original.read_bytes() == original_contents
+    job_dir = work_dir / job_id
+    if expected_status == "done":
+        assert state["report"]["checks_passed"] == state["report"]["checks_total"] == 8
+        _, output, _ = jobs.get_download_target(job_id)
+        assert output.parent == job_dir
+        assert list(job_dir.iterdir()) == [output]
+    elif expected_status == "cancelled":
+        assert not job_dir.exists()
+    else:
+        assert not list(job_dir.iterdir())
 
 
 def test_native_save_requires_validated_job_and_preserves_existing_file(monkeypatch, tmp_path):
