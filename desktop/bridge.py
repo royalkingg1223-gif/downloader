@@ -45,11 +45,23 @@ class Bridge:
         if value:
             return Path(value if isinstance(value, str) else value[0])
 
+    def _ask(self):
+        # New installs save straight to the chosen folder; "ask every time" is opt-in.
+        return bool(self._prefs.get("ask", False))
+
     def app_info(self):
-        return {**self._health, **self._prefs, "version": __version__,
+        info = {**self._health, **self._prefs, "version": __version__,
                 "folder": self._prefs.get("folder", str(Path.home() / "Downloads")),
+                "ask": self._ask(),
                 "cookies": self._cookie().is_file(), "logs": str(DIRS.user_log_path),
-                "data": str(DIRS.user_data_path)}
+                "data": str(DIRS.user_data_path), "home": str(Path.home()),
+                "file_manager": "Finder" if sys.platform == "darwin" else "File Explorer"
+                if os.name == "nt" else "folder"}
+        encoders = getattr(self._jobs, "encoders", None)
+        status = encoders.peek() if encoders is not None else None
+        if status is not None:  # startup health may predate GPU detection
+            info.update(encoder=status.encoder.label, encoder_hint=status.hint)
+        return info
 
     def save_settings(self, fmt, quality, ask):
         if fmt not in SUPPORTED_FORMATS or quality not in {*QUALITY_LIMITS, "auto"}:
@@ -97,14 +109,17 @@ class Bridge:
         )
         return jid
 
-    def save_output(self, job_id):
+    def save_output(self, job_id, choose=False):
+        """Copy a validated output to the save folder; `choose` forces a Save dialog."""
         result = self._jobs.get_download_target(job_id)
         if not result or result[0] != "done":
             raise ValueError("Validated output is unavailable")
         _, source, name = result
         folder = Path(self.app_info()["folder"])
-        folder.mkdir(parents=True, exist_ok=True)
-        if self._prefs.get("ask", True):
+        ask = bool(choose) or self._ask()
+        if not ask:
+            folder.mkdir(parents=True, exist_ok=True)
+        if ask:
             path = self._dialog("SAVE", directory=str(folder), save_filename=name)
             if not path:
                 return None
@@ -125,7 +140,7 @@ class Bridge:
                     shutil.copyfileobj(inp, out)
             tmp.replace(path)
         except OSError:
-            if not self._prefs.get("ask", True):
+            if not ask:
                 path.unlink(missing_ok=True)
             raise
         finally:

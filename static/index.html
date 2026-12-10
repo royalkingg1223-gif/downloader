@@ -6,7 +6,7 @@
   <title>Media Converter — Editor-Ready Media Downloader</title>
   <link rel="icon" href="/static/icon.svg">
   <link rel="stylesheet" href="/static/fonts/offline.css">
-  <link rel="stylesheet" href="/static/styles.css?v=3" />
+  <link rel="stylesheet" href="/static/styles.css?v=4" />
 </head>
 <body>
   <main class="container">
@@ -184,6 +184,12 @@
           <p id="quality-hint" class="field-note"></p>
         </div>
 
+        <div id="save-row" class="save-row" hidden>
+          <span class="section-label">Save to</span>
+          <span id="save-folder" class="save-folder" title=""></span>
+          <button type="button" id="save-change" class="btn-ghost-sm">Change</button>
+        </div>
+
         <button id="convert-btn" type="submit" class="btn-primary btn-full" disabled>
           Convert
         </button>
@@ -235,6 +241,8 @@
           </div>
         </div>
 
+        <p id="saved-to" class="saved-to" role="status" hidden></p>
+
         <div class="done-actions">
           <a id="download-link" class="btn-primary" href="#" download>Download</a>
           <button id="convert-another-btn" type="button" class="btn-secondary">Convert another</button>
@@ -273,6 +281,6 @@
     </footer>
   </main>
 
-  <script src="/static/app.js?v=3"></script>
+  <script src="/static/app.js?v=4"></script>
 </body>
 </html>

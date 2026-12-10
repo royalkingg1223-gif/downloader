@@ -14,15 +14,15 @@ one-page UI.
 
 | Computer | Download |
 | --- | --- |
-| Mac with Apple Silicon | [Download for Apple Silicon (.dmg)](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.1/MediaConverter-2.0.1-mac-arm64.dmg) |
-| Mac with an Intel processor | [Download for Intel (.dmg)](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.1/MediaConverter-2.0.1-mac-x64.dmg) |
-| Windows 10 or 11, 64-bit | [Download the Windows installer (.exe)](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.1/MediaConverter-2.0.1-win-x64-setup.exe) |
+| Mac with Apple Silicon | [Download for Apple Silicon (.dmg)](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.2/MediaConverter-2.0.2-mac-arm64.dmg) |
+| Mac with an Intel processor | [Download for Intel (.dmg)](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.2/MediaConverter-2.0.2-mac-x64.dmg) |
+| Windows 10 or 11, 64-bit | [Download the Windows installer (.exe)](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.2/MediaConverter-2.0.2-win-x64-setup.exe) |
 
 ### Install on Windows
 
 Run the setup installer to install Media Converter per user without Python, FFmpeg, or administrator rights, then launch it from the Start Menu.
 
-For the portable version, extract the entire [Windows ZIP](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.1/MediaConverter-2.0.1-win-x64.zip) before running `MediaConverter.exe`.
+For the portable version, extract the entire [Windows ZIP](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.2/MediaConverter-2.0.2-win-x64.zip) before running `MediaConverter.exe`.
 
 > **Note:** Because the Windows installer is currently unsigned, Windows SmartScreen may show a *"Windows protected your PC"* prompt—click **More info** → **Run anyway** if you trust this release.
 
@@ -34,7 +34,7 @@ Open the downloaded `.dmg`, drag **Media Converter** to **Applications**, then o
 
 > The macOS installers for this release are unsigned. If Gatekeeper displays an alert, see [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445).
 
-[Release notes and all downloads](https://github.com/royalkingg1223-gif/downloader/releases/tag/v2.0.1) · [SHA-256 checksums](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.1/SHA256SUMS.txt)
+[Release notes and all downloads](https://github.com/royalkingg1223-gif/downloader/releases/tag/v2.0.2) · [SHA-256 checksums](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.2/SHA256SUMS.txt)
 
 ![Media Converter main screen](docs/screenshots/windows-main.png)
 
