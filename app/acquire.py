@@ -34,6 +34,21 @@ class UploadTooLargeError(AcquireError):
 class AcquiredMedia:
     source_path: Path
     title: str
+    format_id: str | None = None      # yt-dlp format(s) picked, e.g. "137+140"
+    downloaded_bytes: int = 0
+    js_challenge_failed: bool = False  # YouTube throttles/hides formats when this happens
+
+
+JS_CHALLENGE_WARNINGS = (
+    "no supported javascript runtime",
+    "challenge solving failed",
+    "some formats may be missing",
+)
+
+
+def js_challenge_failed(warnings: list[str] | tuple[str, ...]) -> bool:
+    """True if yt-dlp could not solve YouTube's JavaScript challenge (slow, partial downloads)."""
+    return any(needle in w.lower() for w in warnings for needle in JS_CHALLENGE_WARNINGS)
 
 
 def validate_url(url: str) -> str:
@@ -311,7 +326,17 @@ def download_url(
     if on_progress is not None:
         on_progress(100.0)
 
-    return AcquiredMedia(source_path=downloaded_path, title=title)
+    challenge_failed = js_challenge_failed(ytdlp_logger.warnings)
+    if challenge_failed:
+        logger.warning("YouTube JavaScript challenge failed; download may be throttled (runtimes: %s)",
+                       settings.js_runtimes)
+    return AcquiredMedia(
+        source_path=downloaded_path,
+        title=title,
+        format_id=str(info.get("format_id") or "") or None,
+        downloaded_bytes=int(finished_bytes),
+        js_challenge_failed=challenge_failed,
+    )
 
 
 async def save_upload(upload_file: UploadFile, job_dir: Path, max_bytes: int) -> AcquiredMedia:

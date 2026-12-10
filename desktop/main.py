@@ -37,8 +37,14 @@ def instance(data):
             yield True
 
 
-def smoke(base, token, work, settings):
+def smoke(base, token, work, settings, jobs=None):
     import httpx
+    from app.main import js_runtime_status
+    runtime = js_runtime_status(settings.deno_path, settings.node_path)
+    if not runtime:
+        # Without it YouTube downloads crawl or lose formats: fail the build, don't ship it.
+        raise RuntimeError(f"JavaScript runtime for yt-dlp does not run (deno={settings.deno_path})")
+    logging.info("JavaScript runtime: %s", runtime)
     clip = Path(work) / "smoke.mkv"
     proc.run([settings.ffmpeg_path, "-v", "error", "-f", "lavfi", "-i",
               "testsrc2=size=320x180:rate=25", "-f", "lavfi", "-i", "sine=frequency=440",
@@ -53,14 +59,29 @@ def smoke(base, token, work, settings):
             job = client.get(route).json()
             if job["status"] == "done":
                 report = job["report"]
-                client.get(route + "/download").raise_for_status()
+                downloaded = client.get(route + "/download")
+                downloaded.raise_for_status()
                 if report["checks_total"] == report["checks_passed"] > 0:
+                    if jobs is not None:
+                        _smoke_native_save(jobs, job["id"], downloaded.content, work)
                     logging.info("Smoke passed: %s", report)
                     return
             if job["status"] in ("error", "cancelled"):
                 raise RuntimeError(job["error"])
             time.sleep(0.15)
         raise TimeoutError("Smoke conversion timed out")
+
+
+def _smoke_native_save(jobs, job_id, expected, work):
+    """Save through the desktop bridge (the code behind the Save button) into a temp folder."""
+    from desktop.bridge import Bridge
+    folder = Path(work) / "Saved Here"
+    bridge = Bridge(jobs, {})
+    bridge._prefs = {"ask": False, "folder": str(folder)}  # never touch the user's settings
+    saved = Path(bridge.save_output(job_id))
+    if saved.parent != folder or saved.read_bytes() != expected:
+        raise RuntimeError(f"Native save wrote the wrong file: {saved}")
+    logging.info("Native save passed: %s", saved)
 
 
 def window_loop(app, base, token, health):
@@ -125,7 +146,7 @@ def launch(self_test):
                         raise
                     time.sleep(0.05)
             if self_test:
-                smoke(base, token, work, app.state.settings)
+                smoke(base, token, work, app.state.settings, app.state.jobs)
             else:
                 window_loop(app, base, token, health)
         finally:

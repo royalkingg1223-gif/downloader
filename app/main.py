@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from app import proc as child_process
 import os
+import subprocess
+from functools import lru_cache
 from app import __version__
 from app.security import DesktopGuard
 from contextlib import asynccontextmanager
@@ -45,6 +47,27 @@ def _probe_tool_version(binary_path: str | None) -> str | None:
     return first_line[0].strip() if first_line else "unknown"
 
 
+@lru_cache(maxsize=4)
+def js_runtime_status(deno_path: str | None, node_path: str | None) -> str | None:
+    """'deno 2.x' / 'node v24' if yt-dlp's JavaScript runtime actually runs, else None.
+
+    Without one, yt-dlp can't solve YouTube's challenges: downloads get throttled to a crawl
+    or lose formats. So it is checked by running it, not by finding the file.
+    """
+    for name, path in (("deno", deno_path), ("node", node_path)):
+        if not path:
+            continue
+        try:
+            proc = child_process.run([path, "--version"], capture_output=True, text=True,
+                                     timeout=15, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if proc.returncode == 0:
+            first = (proc.stdout or "").strip().splitlines()[:1]
+            return first[0].strip() if first else name
+    return None
+
+
 def create_app() -> FastAPI:
     settings: Settings = load_settings()
     manager = JobManager(settings)
@@ -82,13 +105,15 @@ def create_app() -> FastAPI:
             )
             if not val
         ]
-        enc = manager.encoders.get() if ffmpeg_ver else None
+        # Never wait for GPU detection here: the desktop window opens only after health answers.
+        enc = manager.encoders.peek() if ffmpeg_ver else None
         payload = {
             "version": __version__,
             "ffmpeg": ffmpeg_ver,
             "ffprobe": ffprobe_ver,
             "ytdlp": ytdlp_ver,
-            "encoder": enc.encoder.label if enc else None,
+            "js_runtime": js_runtime_status(settings.deno_path, settings.node_path),
+            "encoder": enc.encoder.label if enc else ("Detecting…" if ffmpeg_ver else None),
             "encoder_is_gpu": bool(enc and enc.encoder.is_gpu),
             "encoder_hint": enc.hint if enc else None,
             "youtube_cookies": settings.cookies_mode,

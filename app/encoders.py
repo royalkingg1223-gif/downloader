@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from app import proc as child_process
 import subprocess
+import sys
 import threading
 from dataclasses import dataclass, field
 
@@ -80,6 +81,13 @@ GPU_CANDIDATES: tuple[VideoEncoder, ...] = (VIDEOTOOLBOX, NVENC, QSV, AMF)
 BY_NAME = {e.name: e for e in (LIBX264, *GPU_CANDIDATES)}
 
 
+def candidates_for(platform: str) -> tuple[VideoEncoder, ...]:
+    """GPU encoders worth probing on this OS (each failed probe costs startup time)."""
+    if platform == "darwin":
+        return (VIDEOTOOLBOX,)
+    return (NVENC, QSV, AMF)
+
+
 @dataclass
 class EncoderStatus:
     encoder: VideoEncoder
@@ -134,7 +142,7 @@ def detect_encoder(ffmpeg: str | None, preference: str = "auto") -> EncoderStatu
                                  tried={forced.name: err[:200]})
 
     status = EncoderStatus(encoder=LIBX264)
-    for candidate in GPU_CANDIDATES:
+    for candidate in candidates_for(sys.platform):
         ok, err = _probe_encoder(ffmpeg, candidate)
         if ok:
             status.encoder = candidate
@@ -155,6 +163,10 @@ class EncoderCache:
         self._preference = preference
         self._status: EncoderStatus | None = None
         self._lock = threading.Lock()
+
+    def peek(self) -> EncoderStatus | None:
+        """The detected encoder, or None while detection is still running (never blocks)."""
+        return self._status
 
     def get(self) -> EncoderStatus:
         with self._lock:

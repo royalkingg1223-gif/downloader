@@ -321,6 +321,7 @@ class JobManager:
             cancel_event = job.cancel_event
         max_short = QUALITY_LIMITS[quality]
         timings: dict[str, float] = {}
+        download_info: dict | None = None
 
         try:
             self._update(job_id, status="running")
@@ -352,6 +353,12 @@ class JobManager:
                 title = acquired.title
                 self._update(job_id, title=title, progress=100.0)
                 timings["download"] = time.monotonic() - t0
+                download_info = {
+                    "format_id": acquired.format_id,
+                    "megabytes": round(acquired.downloaded_bytes / 1024**2, 1),
+                    "mb_per_s": round(acquired.downloaded_bytes / 1024**2 / max(timings["download"], 0.1), 2),
+                    "js_challenge_failed": acquired.js_challenge_failed,
+                }
             else:
                 assert source_path is not None
                 src_path = source_path
@@ -433,6 +440,13 @@ class JobManager:
             with self._lock:
                 timings["total"] = time.time() - self._jobs[job_id].created_at
             report = _build_report(output_path, fmt, plan, validation, timings)
+            report["download"] = download_info
+            # One line per job in converter.log: the evidence for "why was this slow?".
+            logger.info(
+                "Job %s done: format=%s quality=%s video=%s encoder=%s timings=%s download=%s",
+                job_id, fmt, quality, plan.video_action, plan.encoder_label,
+                report["timings"], download_info,
+            )
             self._update(
                 job_id,
                 status="done",
