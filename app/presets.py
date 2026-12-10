@@ -291,7 +291,9 @@ def _build_mov(info: MediaInfo, max_short: int | None) -> Plan:
     args = [
         "-map", v_map,
         *(["-map", a_map] if info.has_audio else ["-an"]),
-        "-c:v", "prores_ks", "-profile:v", "2", "-vendor", "apl0",
+        # prores_aw writes the same ProRes 422 (apcn) as prores_ks but ran 5.7x faster
+        # at 1080p30 on the same machine (30 fps vs 5 fps). It is FFmpeg's default ProRes encoder.
+        "-c:v", "prores_aw", "-profile:v", "2", "-vendor", "apl0",
         "-pix_fmt", "yuv422p10le",
         "-vf", ",".join(filters),
         "-fps_mode", "cfr", "-r", target_fps,

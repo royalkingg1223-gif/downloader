@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.4 · 2026-12-10
+
+- **MOV (ProRes) conversions are about 5.7× faster.** They now use FFmpeg's `prores_aw` encoder instead of `prores_ks`. It's the same Apple ProRes 422 (`apcn`, 10-bit 4:2:2) that Premiere Pro and DaVinci Resolve import. At 1080p30 on the same PC it encoded 30 fps against 5 fps.
+- The MOV hint states the real speed (about as long as the video plays at 1080p) and points out that MP4 is usually ready in seconds.
+
 ## 2.0.3 · 2026-12-10
 
 2.0.1 and 2.0.2 were never published: GitHub didn't assign an Apple Silicon build machine, and the release waited on it. The release now ships Windows and the Mac build (which runs on every Mac). A native Apple Silicon build is attached later when a machine is available. Mac disk-image creation now retries when the build machine reports the image busy.

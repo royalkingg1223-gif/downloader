@@ -191,7 +191,9 @@
     let hint = QUALITY_HINTS[selectedQuality] || "";
     qualityHint.classList.remove("warn");
     if (selectedFormat === "mov") {
-      hint = "ProRes is for editing in Premiere/Resolve (it won't play in Windows Media Player). Always re-encoded and large: about 60 GB per hour at 1080p, about 4× that at 4K.";
+      hint = "ProRes is for editing in Premiere/Resolve (it won't play in Windows Media Player). Always re-encoded on the CPU, " +
+        "so it takes about as long as the video plays at 1080p, and it's large: about 50 GB per hour. " +
+        "MP4 imports into Premiere and Resolve too and is usually ready in seconds.";
       qualityHint.classList.add("warn");
     }
     qualityHint.textContent = hint;

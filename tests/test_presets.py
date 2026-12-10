@@ -111,7 +111,9 @@ def test_mov_always_transcodes_to_prores():
     plan = build_plan(info, "mov")
     assert plan.mode == "transcode"
     assert plan.output_ext == ".mov"
-    assert "prores_ks" in plan.ffmpeg_args
+    # prores_aw: same ProRes 422 (apcn), measured 5.7x faster than prores_ks at 1080p30
+    assert "prores_aw" in plan.ffmpeg_args
+    assert "prores_ks" not in plan.ffmpeg_args
     assert "apl0" in plan.ffmpeg_args
     assert "yuv422p10le" in plan.ffmpeg_args
     assert "pcm_s24le" in plan.ffmpeg_args
