@@ -143,3 +143,17 @@ def test_ui_shows_save_folder_and_saved_path():
         assert element in html
     assert "defaults.ask ?? false" in js
     assert "js_challenge_failed" in js
+
+
+# --- Release workflow: Windows and Intel ship without waiting for Apple Silicon -------------
+
+def test_release_does_not_wait_for_apple_silicon_runner():
+    workflows = Path(__file__).resolve().parent.parent / ".github" / "workflows"
+    build = (workflows / "build.yml").read_text("utf8")
+    one = (workflows / "build-one.yml").read_text("utf8")
+    release = build.split("\n  release:\n", 1)[1].split("\n  attach-arm64:\n", 1)[0]
+    assert "needs: build\n" in release  # only the Windows + Intel matrix
+    assert "mac-arm64" not in build.split("\n  build-arm64:\n", 1)[0]
+    assert "needs: [release, build-arm64]" in build
+    assert "workflow_call:" in one and "--self-test" in one
+    assert "\t" not in build + one  # YAML forbids tabs

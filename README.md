@@ -14,27 +14,26 @@ one-page UI.
 
 | Computer | Download |
 | --- | --- |
-| Mac with Apple Silicon | [Download for Apple Silicon (.dmg)](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.2/MediaConverter-2.0.2-mac-arm64.dmg) |
-| Mac with an Intel processor | [Download for Intel (.dmg)](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.2/MediaConverter-2.0.2-mac-x64.dmg) |
-| Windows 10 or 11, 64-bit | [Download the Windows installer (.exe)](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.2/MediaConverter-2.0.2-win-x64-setup.exe) |
+| Any Mac (Apple Silicon or Intel) | [Download for Mac (.dmg)](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.3/MediaConverter-2.0.3-mac-x64.dmg) |
+| Windows 10 or 11, 64-bit | [Download the Windows installer (.exe)](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.3/MediaConverter-2.0.3-win-x64-setup.exe) |
 
 ### Install on Windows
 
 Run the setup installer to install Media Converter per user without Python, FFmpeg, or administrator rights, then launch it from the Start Menu.
 
-For the portable version, extract the entire [Windows ZIP](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.2/MediaConverter-2.0.2-win-x64.zip) before running `MediaConverter.exe`.
+For the portable version, extract the entire [Windows ZIP](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.3/MediaConverter-2.0.3-win-x64.zip) before running `MediaConverter.exe`.
 
 > **Note:** Because the Windows installer is currently unsigned, Windows SmartScreen may show a *"Windows protected your PC"* prompt—click **More info** → **Run anyway** if you trust this release.
 
 ### Install on macOS
 
-Open the **Apple menu** → **About This Mac** to choose your download. If you see **Chip**, choose Apple Silicon. If you see **Processor** followed by Intel, choose Intel. [Apple’s guide to identifying your Mac](https://support.apple.com/en-us/116943)
+The Mac download runs on every Mac. On Apple Silicon (M1 and later), macOS may ask once to install Rosetta: click **Install**. A native Apple Silicon build is added to the [release page](https://github.com/royalkingg1223-gif/downloader/releases/tag/v2.0.3) as `mac-arm64` when it is available.
 
 Open the downloaded `.dmg`, drag **Media Converter** to **Applications**, then open it from there. The app includes FFmpeg and runs without a separate Python installation.
 
 > The macOS installers for this release are unsigned. If Gatekeeper displays an alert, see [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445).
 
-[Release notes and all downloads](https://github.com/royalkingg1223-gif/downloader/releases/tag/v2.0.2) · [SHA-256 checksums](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.2/SHA256SUMS.txt)
+[Release notes and all downloads](https://github.com/royalkingg1223-gif/downloader/releases/tag/v2.0.3) · [SHA-256 checksums](https://github.com/royalkingg1223-gif/downloader/releases/download/v2.0.3/SHA256SUMS.txt)
 
 ![Media Converter main screen](docs/screenshots/windows-main.png)
 

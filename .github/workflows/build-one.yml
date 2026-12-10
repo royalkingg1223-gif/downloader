@@ -1,0 +1,71 @@
+name: Build one installer
+# Called by build.yml once per platform, so Apple Silicon can run on its own
+# without holding up the Windows and Intel release.
+on:
+  workflow_call:
+    inputs:
+      runner: {required: true, type: string}
+      target: {required: true, type: string}
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements-desktop.txt
+      - run: python packaging/fetch_binaries.py
+      - shell: bash
+        run: |
+          echo "$GITHUB_WORKSPACE/build/bin" >> "$GITHUB_PATH"
+          version=$(python -c "from app import __version__; print(__version__)")
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - run: python -m pytest -q
+      - run: python packaging/build.py
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WIN_CERT_PFX: ${{ secrets.WIN_CERT_PFX }}
+          WIN_CERT_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Sign-App($file) {
+            if ($env:WIN_CERT_PFX) {
+              & $sign sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $cert /p $env:WIN_CERT_PASSWORD $file
+              if ($LASTEXITCODE) { throw 'Signing failed' }
+            }
+          }
+          $cert = Join-Path $env:RUNNER_TEMP cert.pfx
+          if ($env:WIN_CERT_PFX) {
+            [IO.File]::WriteAllBytes($cert,[Convert]::FromBase64String($env:WIN_CERT_PFX))
+            $sign = (Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+          } else { "Unsigned Windows installer (no certificate)" >> $env:GITHUB_STEP_SUMMARY }
+          try {
+            Sign-App dist/MediaConverter/MediaConverter.exe
+            $p = Start-Process dist/MediaConverter/MediaConverter.exe -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden
+            if ($p.ExitCode) { throw 'Frozen smoke test failed' }
+            & "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe" "/DAppVersion=$env:VERSION" packaging/windows/installer.iss
+            if ($LASTEXITCODE) { throw 'Inno Setup failed' }
+            Sign-App "dist/MediaConverter-$env:VERSION-win-x64-setup.exe"
+            Compress-Archive dist/MediaConverter "dist/MediaConverter-$env:VERSION-win-x64.zip"
+          } finally { if (Test-Path $cert) { Remove-Item -LiteralPath $cert } }
+      - if: runner.os == 'macOS'
+        shell: bash
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          bash packaging/macos/package.sh "dist/MediaConverter-$VERSION-${{ inputs.target }}.dmg"
+          "dist/Media Converter.app/Contents/MacOS/MediaConverter" --self-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MediaConverter-${{ inputs.target }}
+          path: dist/MediaConverter-*
+          if-no-files-found: error

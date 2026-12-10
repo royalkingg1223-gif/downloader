@@ -1,6 +1,8 @@
 # Changelog
 
-## 2.0.2 · 2026-12-10
+## 2.0.3 · 2026-12-10
+
+2.0.1 and 2.0.2 were never published: GitHub didn't assign an Apple Silicon build machine, and the release waited on it. The release now ships Windows and the Mac build (which runs on every Mac). A native Apple Silicon build is attached later when a machine is available. Mac disk-image creation now retries when the build machine reports the image busy.
 
 ### Save location
 
